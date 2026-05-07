@@ -172,6 +172,29 @@ pnpm test          # 15 files, 103 tests (102 + 1 integration) passing
 pnpm build         # babylon-vrm-core ESM 16.2 KB / CJS 16.9 KB
 ```
 
+### Visual verification
+
+Confirmed by opening `examples/compare.html` in a browser. The same
+VRM (`VRM1_Constraint_Twist_Sample.vrm`) loads in both engines and
+renders at the same camera framing; per-frame humanoid pose updates
+(`head.y = lua.z = rua.x = ¼π·sin(πt)` applied through the normalized
+rig) reach equivalent poses on both sides. Quality differs because
+Babylon currently uses default PBR materials while three-vrm renders
+MToon — that gap closes in M6.
+
+Lessons learned during the demo work:
+
+- esm.sh-served Babylon ESM proved unreliable: the glTF loader plugin
+  registration ran on a different module identity from the runtime,
+  so `.glb` scenes fail with "Unsupported version: 2.0" or JSON-parse
+  errors. The fix is to load Babylon as UMD via
+  `cdn.babylonjs.com` and route ESM imports through tiny shim modules
+  that re-export `window.BABYLON`.
+- Babylon `ArcRotateCamera` defaults (`fov ≈ 0.8 rad`,
+  `beta = π/2.4`) don't match three.js `PerspectiveCamera` defaults.
+  For visual parity set `fov = 30° vertical`, `fovMode = 0`,
+  `alpha = π/2`, `beta = π/2`, `radius = 3`.
+
 ## How to Continue
 
 Pick up at M2 in `packages/babylon-vrm-core/src/`:
