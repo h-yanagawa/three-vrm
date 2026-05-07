@@ -11,6 +11,7 @@ const _v3BonePos = new Vector3();
 const _nextTail = new Vector3();
 const _quatTmp = new Quaternion();
 const _matInitialLocalInv = new Matrix();
+const _matWorldInitial = new Matrix();
 const _matCenterInv = new Matrix();
 const _matParentWorld = new Matrix();
 
@@ -144,10 +145,17 @@ export class VRMSpringBoneJoint {
     this._toCenterSpace(_nextTail, this._currentTail);
 
     // ─── Build new local quaternion ────────────────────────────────
-    _matParentWorld.multiplyToRef(this._initialLocalMatrix, _matInitialLocalInv);
-    _matInitialLocalInv.invertToRef(_matInitialLocalInv);
-    _v3B.copyFrom(_nextTail).subtractInPlace(_v3BonePos);
-    Vector3.TransformNormalToRef(_v3B, _matInitialLocalInv, _v3B);
+    // worldInitial = parentWorld * restLocal — bone's rest pose in
+    // world space. Inverting maps `nextTail` back into the rest-local
+    // frame so its direction can be compared to `_boneAxis`.
+    // Use distinct matrix scratches because Babylon's `invertToRef`
+    // shortcut path can stall when src and dst share storage.
+    _matParentWorld.multiplyToRef(this._initialLocalMatrix, _matWorldInitial);
+    _matWorldInitial.invertToRef(_matInitialLocalInv);
+    // Use TransformCoordinates (full affine) to match three-vrm's
+    // `applyMatrix4` exactly — it accounts for the translation column.
+    _v3B.copyFrom(_nextTail);
+    Vector3.TransformCoordinatesToRef(_v3B, _matInitialLocalInv, _v3B);
     _v3B.normalize();
 
     setFromUnitVectorsToRef(this._boneAxis, _v3B, _quatTmp);

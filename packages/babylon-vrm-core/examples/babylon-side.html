@@ -159,19 +159,17 @@
           setTimeout(() => handle.group.play(true), startAt - Date.now());
         }
 
-        // M5 note: the spring-bone manager is loaded and reachable
-        // (integration tests cover it), but the per-frame `update()`
-        // is currently disabled because the Babylon Verlet port still
-        // needs numerical alignment with three-vrm. See M5-bug task.
+        // M5 — spring-bone update is still numerically off (visible
+        // mesh explosion on the demo). Re-enable this line locally
+        // when iterating on the Verlet port; keep it disabled in
+        // committed code so the demo stays watchable.
         void springBoneManager;
 
         scene.onBeforeRenderObservable.add(() => {
           const dt = engine.getDeltaTime() / 1000;
           vrm.update(dt);
-          // M4: apply node constraints (aim/rotation/roll) AFTER
-          // humanoid update so constraints see the current pose.
           nodeConstraintManager?.update();
-          // springBoneManager?.update(dt)  // re-enable once stable
+          // springBoneManager?.update(dt)
         });
       } catch (err) {
         setStatus('error: ' + (err?.message ?? err));
