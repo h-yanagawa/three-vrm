@@ -39,3 +39,16 @@ export const Tools = B.Tools;
 export const TransformNode = B.TransformNode;
 export const Vector2 = B.Vector2;
 export const Vector3 = B.Vector3;
+export const Vector4 = B.Vector4;
+// ShaderMaterial, Effect, PBRMaterial, Material, Mesh, AbstractMesh,
+// PointLight, SpotLight, FreeCamera — needed by babylon-vrm-materials-mtoon
+// (and other downstream packages) for the custom toon shader path.
+export const ShaderMaterial = B.ShaderMaterial;
+export const Effect = B.Effect;
+export const PBRMaterial = B.PBRMaterial;
+export const Material = B.Material;
+export const Mesh = B.Mesh;
+export const AbstractMesh = B.AbstractMesh;
+export const PointLight = B.PointLight;
+export const SpotLight = B.SpotLight;
+export const FreeCamera = B.FreeCamera;

@@ -674,19 +674,75 @@ pnpm test          # 21 files, 114 tests passing
 pnpm build         # 16 packages built green
 ```
 
+## M6.1 — What Landed
+
+`MToonMaterial` graduated from `PBRMaterial` fallback to a real
+`ShaderMaterial` running a ported MToon GLSL pipeline:
+
+- **Shaders** — `src/shaders/mtoon.vertex.fx` and
+  `src/shaders/mtoon.fragment.fx` are loaded as text by both esbuild
+  (`bin/build.mjs` adds `.fx → text`) and Vitest (a per-package
+  `vitest.config.ts` registers a tiny `enforce: 'pre'` plugin that
+  reads shader files as `export default <stringified source>`).
+  Registration into `Effect.ShadersStore` happens once, on first
+  `MToonMaterial` construction, via
+  `src/shaders/registerShaders.ts`.
+- **Skinning + morph chunks** — Babylon's
+  `bonesDeclaration`/`bonesVertex` and morph-target chunks are
+  pulled in via `#include<>` so we get GPU skinning and morph
+  influence delta math for free; ShaderMaterial auto-injects the
+  matching `BonesPerMesh` / `NUM_BONE_INFLUENCERS` /
+  `NUM_MORPH_INFLUENCERS` defines on bind.
+- **Lighting** — three-vrm relies on three's reflection-equation
+  pattern (`RE_Direct_MToon`/`RE_IndirectDiffuse_MToon` plumbed
+  through `<lights_fragment_begin>`/`<lights_fragment_end>`) which
+  has no Babylon analogue. The Babylon fragment shader walks a
+  hand-unrolled per-light loop (up to four lights) reading
+  `vLightData{X}` / `vLightDiffuse{X}` / `vLightDirection{X}` (the
+  uniform names Babylon's `lightFragmentDeclaration` chunk emits).
+  `MToonMaterial._bindLights` packs each enabled `Light` from the
+  scene into those uniform slots in `onBindObservable`.
+- **Outline pass** — for materials with
+  `outlineWidthMode != 'none'` and `outlineWidthFactor > 0` the
+  loader extension calls `Mesh.clone(name, parent, true, false)` on
+  each primitive (the `doNotCloneChildren=true` /
+  `clonePhysicsImpostor=false` flag combo shares the underlying
+  Geometry, so no GPU memory duplication). The clone gets a
+  `MToonMaterial.clone()` flagged `isOutline = true` plus
+  `Material.ClockWiseSideOrientation` to draw back faces only. The
+  vertex shader's `#ifdef OUTLINE` branch extrudes along the
+  object-space normal before the world transform and nudges
+  `gl_Position.z` by `1e-6 * w` to avoid z-fighting with the
+  surface pass — same anti-artifact trick three-vrm uses.
+- **UV animation** — `MToonMaterial.update(delta)` advances
+  `uvAnimationScroll{X,Y}Offset` and `uvAnimationRotationPhase`
+  every frame; the fragment shader applies them inside
+  `MTOON_USE_UV` together with optional mask-texture-sampled gating.
+- **Outline integration test** — after a fixture VRM load, asserts
+  that the count of `*_outline` meshes matches the count of
+  `MToonMaterial` instances flagged `isOutline`.
+- **Demo** — `examples/babylon-side.html` cache-busts to `?v=m6` and
+  the umbrella shim (`examples/babylon-shim.js`) gained `Effect`,
+  `ShaderMaterial`, `PBRMaterial`, `Material`, `Mesh`,
+  `AbstractMesh`, `PointLight`, `SpotLight`, `Vector4`, `FreeCamera`
+  re-exports — everything `MToonMaterial` reaches into Babylon for.
+
+### Status (post-M6.1)
+
+```
+pnpm test          # 22 files, 119 tests passing (2 todo)
+pnpm build         # 16 packages built green
+```
+
 ## How to Continue
 
-The M0..M8 spine is complete. Two open partials remain:
+The M0..M8 spine plus M6.1 (shaderized MToon) are complete. The
+remaining open item:
 
 - **M5-bug** — VRMSpringBoneJoint Verlet drift vs three-vrm
   reference. Captured at length in
   `guides/babylon-port-known-issues.md`. The compare demo loads the
   manager but skips per-frame `update()` until this lands.
-- **M6.1** — replace `MToonMaterial`'s `PBRMaterial` base with a
-  custom `ShaderMaterial` running ported MToon GLSL, plus the
-  outline twin-mesh pass and per-frame UV-transform mat3 uniforms.
-  Phase A.0 keeps the avatar visible in the meantime by routing
-  every MToon material through PBR.
 
 Beyond that, **M9** (delete `three-vrm-*` packages once the
 remaining gaps close) and **M10** (NodeMaterial-based MToon for

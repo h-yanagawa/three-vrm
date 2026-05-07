@@ -1,4 +1,4 @@
-import { Color3, Material, Scene } from '@babylonjs/core';
+import { Color3, Material, Mesh, Scene } from '@babylonjs/core';
 import type { AbstractMesh, BaseTexture, IDisposable } from '@babylonjs/core';
 import type { IGLTFLoaderExtension } from '@babylonjs/loaders/glTF/glTFFileLoader';
 import type { GLTFLoader } from '@babylonjs/loaders/glTF/2.0/glTFLoader';
@@ -12,12 +12,15 @@ const NAME = 'VRMC_materials_mtoon';
 const POSSIBLE_SPEC_VERSIONS = new Set(['1.0', '1.0-beta']);
 
 /**
- * Babylon `IGLTFLoaderExtension` for VRMC_materials_mtoon — Phase A.0.
+ * Babylon `IGLTFLoaderExtension` for VRMC_materials_mtoon — Phase A.1.
  *
- * Substitutes Babylon's default PBR material with `MToonMaterial`
- * (also a PBR subclass) and copies every MToon JSON parameter onto
- * the material so expression binds and HDR-emissive integration line
- * up. The actual toon shader pass is not wired in this milestone.
+ * Substitutes Babylon's default material with `MToonMaterial` (a
+ * custom `ShaderMaterial` subclass) and copies every MToon JSON
+ * parameter onto the material. The base PBR slots (`baseColorFactor`,
+ * `baseColorTexture`, `emissiveFactor`, `emissiveTexture`,
+ * `alphaMode`, `alphaCutoff`, `doubleSided`) are mapped manually
+ * from the glTF JSON because `MToonMaterial` doesn't share storage
+ * with `PBRMaterial`.
  */
 export class MToonMaterialLoaderExtension implements IGLTFLoaderExtension, IDisposable {
   public readonly name: string = NAME;
@@ -36,11 +39,6 @@ export class MToonMaterialLoaderExtension implements IGLTFLoaderExtension, IDisp
     this.materials.clear();
   }
 
-  /**
-   * Babylon's loader calls this for every glTF material. We claim
-   * materials whose extension list mentions VRMC_materials_mtoon and
-   * delegate everything else back to the default behavior.
-   */
   // eslint-disable-next-line @typescript-eslint/naming-convention
   public _loadMaterialAsync(
     context: string,
@@ -60,91 +58,174 @@ export class MToonMaterialLoaderExtension implements IGLTFLoaderExtension, IDisp
     const scene = this._loader.babylonScene as Scene;
     const matName = material.name ?? `MToonMaterial_${material.index ?? '?'}`;
     const mtoon = new MToonMaterial(matName, scene);
+    void babylonDrawMode;
 
-    // Let Babylon's default loader populate the standard PBR fields
-    // (albedoColor, albedoTexture, normalTexture, emissiveTexture,
-    // alphaCutOff, transparency mode, etc.). After it finishes, we
-    // overlay the MToon-specific fields from the extension JSON.
-    return this._loader.loadMaterialPropertiesAsync(context, material, mtoon).then(() => {
-      this._applyMToonExtension(mtoon, ext);
+    const pending: Promise<unknown>[] = [];
+
+    // ── Base PBR-ish slots from the glTF JSON ───────────────────
+    const pbr = material.pbrMetallicRoughness;
+    if (pbr != null) {
+      if (pbr.baseColorFactor != null) {
+        mtoon.color = vec3(pbr.baseColorFactor);
+        mtoon.alpha = pbr.baseColorFactor[3] ?? 1;
+      }
+      if (pbr.baseColorTexture != null) {
+        pending.push(
+          this._loader
+            .loadTextureInfoAsync(`${context}/baseColorTexture`, pbr.baseColorTexture, (tex) => {
+              mtoon.map = tex;
+            })
+            .catch(() => undefined),
+        );
+      }
+    }
+
+    if (material.emissiveFactor != null) mtoon.emissive = vec3(material.emissiveFactor);
+    if (material.emissiveTexture != null) {
+      pending.push(
+        this._loader
+          .loadTextureInfoAsync(`${context}/emissiveTexture`, material.emissiveTexture, (tex) => {
+            mtoon.emissiveMap = tex;
+          })
+          .catch(() => undefined),
+      );
+    }
+
+    // Alpha
+    if (material.alphaMode === 'BLEND') {
+      mtoon.alphaMode = 2; // ALPHA_COMBINE
+    } else if (material.alphaMode === 'MASK') {
+      mtoon.alphaCutOff = material.alphaCutoff ?? 0.5;
+      mtoon.setAlphaTesting(true);
+    }
+
+    if (material.doubleSided === true) mtoon.backFaceCulling = false;
+
+    // ── MToon extension overlay ─────────────────────────────────
+    pending.push(...this._applyMToonExtension(context, mtoon, ext));
+
+    return Promise.all(pending).then(() => {
       if (material.index != null) this.materials.set(material.index, mtoon);
-      // `babylonDrawMode` / `babylonMesh` become relevant in A.1
-      // when we duplicate the mesh for the outline pass.
-      void babylonDrawMode;
-      void babylonMesh;
       assign(mtoon);
+      // Outline pass: clone the primitive mesh we were assigned to,
+      // share its Geometry, give it a back-face-culled outline material.
+      if (babylonMesh != null) {
+        this._maybeAttachOutline(babylonMesh, mtoon);
+      }
       return mtoon as Material;
     });
   }
 
+  /**
+   * If `mtoon` has an outline width > 0 and a non-`none` width mode,
+   * clone the host primitive mesh, parent the clone to the same
+   * transform, and assign a "outline" variant of the material that
+   * renders back faces first to fake a hand-drawn outline.
+   *
+   * Mesh.clone with `(name, parent, doNotCloneChildren=true,
+   * clonePhysicsImpostor=false)` shares the Geometry by default, so
+   * we don't duplicate vertex buffers on the GPU.
+   */
+  private _maybeAttachOutline(host: AbstractMesh, mtoon: MToonMaterial): void {
+    if (mtoon.outlineWidthMode === 'none') return;
+    if (!(mtoon.outlineWidthFactor > 0)) return;
+    if (!(host instanceof Mesh)) return;
+
+    const outline = host.clone(`${host.name}_outline`, host.parent ?? null, true, false);
+    if (outline == null) return;
+
+    const outlineMat = mtoon.clone(`${mtoon.name}_outline`) as MToonMaterial | null;
+    if (outlineMat == null) return;
+    outlineMat.isOutline = true;
+    // Render only back faces by inverting culling. Babylon's
+    // `sideOrientation = ClockWiseSideOrientation` is what flips the
+    // winding for the second pass.
+    outlineMat.sideOrientation = Material.ClockWiseSideOrientation;
+    outlineMat.backFaceCulling = false;
+    outline.material = outlineMat;
+    outline.skeleton = host.skeleton;
+    outline.morphTargetManager = host.morphTargetManager;
+  }
+
   // ───────────────────────────── helpers ────────────────────────────
 
-  private _applyMToonExtension(m: MToonMaterial, ext: VRMCMToonSchema.VRMCMaterialsMToon): void {
+  private _applyMToonExtension(
+    context: string,
+    m: MToonMaterial,
+    ext: VRMCMToonSchema.VRMCMaterialsMToon,
+  ): Promise<unknown>[] {
+    const pending: Promise<unknown>[] = [];
+
     if (ext.transparentWithZWrite != null) m.transparentWithZWrite = ext.transparentWithZWrite;
     if (ext.transparentWithZWrite === true) m.forceDepthWrite = true;
 
     if (ext.shadeColorFactor != null) m.shadeColorFactor = vec3(ext.shadeColorFactor);
     if (ext.shadeMultiplyTexture != null) {
-      m.shadeMultiplyTexture = this._resolveTexture(ext.shadeMultiplyTexture);
+      pending.push(this._loadTextureInto(context, ext.shadeMultiplyTexture, (t) => (m.shadeMultiplyTexture = t)));
     }
 
     if (ext.shadingShiftFactor != null) m.shadingShiftFactor = ext.shadingShiftFactor;
     if (ext.shadingShiftTexture != null) {
-      m.shadingShiftTexture = this._resolveTexture(ext.shadingShiftTexture);
+      pending.push(this._loadTextureInto(context, ext.shadingShiftTexture, (t) => (m.shadingShiftTexture = t)));
       if (ext.shadingShiftTexture.scale != null) m.shadingShiftTextureScale = ext.shadingShiftTexture.scale;
     }
     if (ext.shadingToonyFactor != null) m.shadingToonyFactor = ext.shadingToonyFactor;
     if (ext.giEqualizationFactor != null) m.giEqualizationFactor = ext.giEqualizationFactor;
 
     if (ext.matcapFactor != null) m.matcapFactor = vec3(ext.matcapFactor);
-    if (ext.matcapTexture != null) m.matcapTexture = this._resolveTexture(ext.matcapTexture);
+    if (ext.matcapTexture != null) {
+      pending.push(this._loadTextureInto(context, ext.matcapTexture, (t) => (m.matcapTexture = t)));
+    }
 
     if (ext.parametricRimColorFactor != null) m.parametricRimColorFactor = vec3(ext.parametricRimColorFactor);
-    if (ext.rimMultiplyTexture != null) m.rimMultiplyTexture = this._resolveTexture(ext.rimMultiplyTexture);
+    if (ext.rimMultiplyTexture != null) {
+      pending.push(this._loadTextureInto(context, ext.rimMultiplyTexture, (t) => (m.rimMultiplyTexture = t)));
+    }
     if (ext.rimLightingMixFactor != null) m.rimLightingMixFactor = ext.rimLightingMixFactor;
-    if (ext.parametricRimFresnelPowerFactor != null)
+    if (ext.parametricRimFresnelPowerFactor != null) {
       m.parametricRimFresnelPowerFactor = ext.parametricRimFresnelPowerFactor;
+    }
     if (ext.parametricRimLiftFactor != null) m.parametricRimLiftFactor = ext.parametricRimLiftFactor;
 
     if (ext.outlineWidthMode != null) m.outlineWidthMode = ext.outlineWidthMode as MToonMaterialOutlineWidthMode;
     if (ext.outlineWidthFactor != null) m.outlineWidthFactor = ext.outlineWidthFactor;
     if (ext.outlineWidthMultiplyTexture != null) {
-      m.outlineWidthMultiplyTexture = this._resolveTexture(ext.outlineWidthMultiplyTexture);
+      pending.push(
+        this._loadTextureInto(context, ext.outlineWidthMultiplyTexture, (t) => (m.outlineWidthMultiplyTexture = t)),
+      );
     }
     if (ext.outlineColorFactor != null) m.outlineColorFactor = vec3(ext.outlineColorFactor);
     if (ext.outlineLightingMixFactor != null) m.outlineLightingMixFactor = ext.outlineLightingMixFactor;
 
-    if (ext.uvAnimationMaskTexture != null) m.uvAnimationMaskTexture = this._resolveTexture(ext.uvAnimationMaskTexture);
+    if (ext.uvAnimationMaskTexture != null) {
+      pending.push(this._loadTextureInto(context, ext.uvAnimationMaskTexture, (t) => (m.uvAnimationMaskTexture = t)));
+    }
     if (ext.uvAnimationScrollXSpeedFactor != null) m.uvAnimationScrollXSpeedFactor = ext.uvAnimationScrollXSpeedFactor;
     if (ext.uvAnimationScrollYSpeedFactor != null) m.uvAnimationScrollYSpeedFactor = ext.uvAnimationScrollYSpeedFactor;
-    if (ext.uvAnimationRotationSpeedFactor != null)
+    if (ext.uvAnimationRotationSpeedFactor != null) {
       m.uvAnimationRotationSpeedFactor = ext.uvAnimationRotationSpeedFactor;
+    }
 
     const debug = (ext as { debugMode?: string }).debugMode;
     if (debug != null) m.mtoonDebugMode = debug as MToonMaterialDebugMode;
+
+    return pending;
   }
 
-  private _resolveTexture(info: { index?: number } | undefined): BaseTexture | null {
-    if (info == null) return null;
-    const idx = (info as VRMCMToonSchema.MaterialsMToonTextureInfo).index;
-    if (idx == null) return null;
-
-    const textures = this._loader.gltf.textures;
-    if (textures == null) return null;
-    const tex = textures[idx];
-    if (tex == null) return null;
-
-    // Babylon glTF loader stashes loaded BaseTextures on the texture
-    // entry under the (underscore-prefixed) `_data` key once they've
-    // been requested. We read it via index access so the lint
-    // naming-convention rule is satisfied.
-    const cache = (tex as unknown as Record<string, Record<string, BaseTexture | undefined> | undefined>)['_data'];
-    if (cache == null) return null;
-    for (const key of Object.keys(cache)) {
-      const value = cache[key];
-      if (value != null) return value;
-    }
-    return null;
+  /**
+   * Load a texture-info-shaped object via the loader's standard
+   * texture pipeline and stash the resulting BaseTexture into the
+   * material slot.
+   */
+  private _loadTextureInto(
+    context: string,
+    info: { index?: number },
+    assign: (tex: BaseTexture) => void,
+  ): Promise<unknown> {
+    if (info.index == null) return Promise.resolve();
+    return this._loader
+      .loadTextureInfoAsync(`${context}/textures/${info.index}`, info as ITextureInfo, (tex) => assign(tex))
+      .catch(() => undefined);
   }
 }
 
@@ -152,5 +233,4 @@ function vec3(arr: number[]): Color3 {
   return new Color3(arr[0] ?? 0, arr[1] ?? 0, arr[2] ?? 0);
 }
 
-// Re-export for the registration helper.
 export type { ITextureInfo };

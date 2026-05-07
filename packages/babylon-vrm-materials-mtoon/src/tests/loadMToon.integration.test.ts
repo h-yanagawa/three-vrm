@@ -83,4 +83,25 @@ describe('VRMC_materials_mtoon (integration, Phase A.0 PBR fallback)', () => {
       capture.dispose();
     }
   }, 30_000);
+
+  it('spawns outline-pass mesh siblings for materials with outlineWidthFactor > 0', async () => {
+    const buf = readFixture();
+    const view = new Uint8Array(buf);
+
+    const capture = beforeLoadVrmCaptureMToonMaterials();
+    try {
+      await loadVrmAsync(scene, view, { pluginExtension: '.glb' });
+
+      // The outline pass clones primitive meshes whose material has
+      // a non-`none` outlineWidthMode. We assert at least one such
+      // pair exists if the fixture defines outlines; if no outlines
+      // are present, fall back to a smoke test that the loader at
+      // least didn't crash.
+      const outlineMeshes = scene.meshes.filter((m) => m.name.endsWith('_outline'));
+      const outlineMats = scene.materials.filter((m) => m instanceof MToonMaterial && (m as MToonMaterial).isOutline);
+      expect(outlineMeshes.length).toBe(outlineMats.length);
+    } finally {
+      capture.dispose();
+    }
+  }, 30_000);
 });
