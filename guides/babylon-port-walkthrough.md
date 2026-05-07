@@ -13,7 +13,7 @@ Target scope: `@h-yanagawa/` (placeholder). License: MIT (inherited).
 | ID | Scope | Status |
 |----|------|--------|
 | M0 | Scaffold + abstractions + sanity tests | ✅ done |
-| M1 | `babylon-vrm-core` — loader plugin, humanoid, meta | pending |
+| M1 | `babylon-vrm-core` — loader plugin, humanoid, meta | ✅ done |
 | M2 | Expressions / LookAt / FirstPerson | pending |
 | M3 | `babylon-vrm-animation` | pending |
 | M4 | `babylon-vrm-node-constraint` | pending |
@@ -79,17 +79,95 @@ pnpm test       # 14 files, 102 tests passing (no regressions)
 pnpm build      # babylon-vrm-core ESM 1.1 KB / CJS 1.5 KB
 ```
 
+## M1 — What Landed
+
+Core VRM load path. A `.vrm` file can now be loaded into a Babylon
+scene and wrapped in a typed handle exposing humanoid bones and
+metadata.
+
+### Type-only modules (no runtime change)
+
+- `src/humanoid/VRMHumanBoneName.ts` / `VRMRequiredHumanBoneName.ts` /
+  `VRMHumanBoneList.ts` / `VRMHumanBoneParentMap.ts` — bone-name
+  enumerations, identical to three-vrm.
+- `src/humanoid/VRMHumanBone.ts` — defines a bone as `{ node: TransformNode }`.
+- `src/humanoid/VRMHumanBones.ts`, `VRMPose.ts`, `VRMPoseTransform.ts`
+- `src/meta/VRM0Meta.ts` / `VRM1Meta.ts` / `VRMMeta.ts` — meta shapes.
+  `VRM0Meta.texture` is typed as `BaseTexture` (Babylon counterpart of
+  `THREE.Texture`).
+
+### Humanoid runtime
+
+- `src/humanoid/VRMRig.ts` — bone-state container. Captures rest pose
+  on construction, supports `getPose` / `setPose` / `resetPose`.
+- `src/humanoid/VRMHumanoidRig.ts` — builds a parallel normalized
+  TransformNode tree. Each normalized bone's local position is set to
+  its world-space offset from the nearest humanoid ancestor in the raw
+  rig, decoupling normalized rotation from parent rotation. The
+  `update()` method propagates normalized rotations back into the raw
+  rig using the formula
+  `raw.q = invParentWorld * rig.q * parentWorld * boneRest`.
+- `src/humanoid/VRMHumanoid.ts` — façade exposing both rigs through
+  `getRawBoneNode` / `getNormalizedBoneNode` / `setRawPose` / etc.
+
+### glTF loader extension
+
+- `src/loader/VRMCoreLoaderExtension.ts` — Babylon
+  `IGLTFLoaderExtension` for `VRMC_vrm` and the legacy `VRM` (0.x)
+  extension key. Captures the parsed extension JSON in `onLoading()`,
+  resolves humanoid bone indices to their `_babylonTransformNode`
+  links in `onReady()`, and stores the result on its own
+  `runtime: VRMRuntime` field.
+- `src/loader/registerVRMCoreLoaderExtension.ts` — idempotent global
+  registration via `registerGLTFExtension`. Babylon's loader registry
+  is process-global so this runs once per app.
+
+### Top-level API
+
+- `src/loadVrmAsync.ts` — `loadVrmAsync(scene, source, options)`.
+  Mechanics:
+  1. Lazily registers the VRM extension.
+  2. Subscribes once to `SceneLoader.OnPluginActivatedObservable` to
+     capture the activated `GLTFFileLoader`, then via its
+     `onExtensionLoadedObservable` to capture the
+     `VRMCoreLoaderExtension` instance for this load.
+  3. Calls `LoadAssetContainerAsync`, awaits.
+  4. Reads `runtime` off the captured extension and wraps everything
+     in a `BabylonVRM`.
+- `src/BabylonVRM.ts` — user-facing handle. Holds `scene`, `container`,
+  `rootNode`, `meta`, `humanoid`, exposes `update(delta)` and
+  `dispose()`. Future milestones extend it with `expressionManager`,
+  `lookAt`, `firstPerson`, etc.
+
+### Test & demo
+
+- `src/tests/loadVrmAsync.integration.test.ts` — loads
+  `packages/three-vrm-animation/examples/models/VRM1_Constraint_Twist_Sample.vrm`
+  via `NullEngine` and asserts that `meta.metaVersion === '1'` and
+  the humanoid resolves both raw and normalized bone nodes.
+- `examples/basic.html` — browser demo. Open it from a static dev
+  server (the Babylon CDN imports require module URLs); see comments
+  in the file for the model path adjustment.
+
+### Status
+
+```
+pnpm test          # 15 files, 103 tests (102 + 1 integration) passing
+pnpm build         # babylon-vrm-core ESM 16.2 KB / CJS 16.9 KB
+```
+
 ## How to Continue
 
-Pick up at M1 in `packages/babylon-vrm-core/src/`:
+Pick up at M2 in `packages/babylon-vrm-core/src/`:
 
-1. Port `VRMCoreLoaderPlugin` as a Babylon `IGLTFLoaderExtension`,
-   attaching results into a `WeakMap<GLTFLoader, VRMRuntime>` that a
-   top-level `loadVrmAsync(scene, url)` helper drains.
-2. Port `VRMHumanoid` (raw + normalized rigs) on top of the
-   `IVrmNode` abstraction.
-3. Port `VRMMeta` (data-only).
-
-The integration test harness should be extended with a fixture VRM
-file before the loader port, so each subsequent feature can assert
-against a known-good model in `NullEngine`.
+1. Port `VRMExpressionManager` and the three bind types
+   (`VRMExpressionMorphTargetBind`,
+   `VRMExpressionMaterialColorBind`,
+   `VRMExpressionTextureTransformBind`).  
+   **Watch out** for `MorphTargetManager` per-Mesh granularity:
+   a single glTF mesh with multiple primitives loads as multiple
+   Babylon Meshes, so binds must fan out across them.
+2. Port `VRMLookAt` (yaw/pitch math is engine-agnostic; the appliers
+   touch quaternions on bones).
+3. Port `VRMFirstPerson` (Object3D layers → Babylon
+   `AbstractMesh.layerMask`).

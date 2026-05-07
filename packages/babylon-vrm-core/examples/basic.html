@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>babylon-vrm-core — basic VRM load</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <style>
+      body {
+        margin: 0;
+      }
+      canvas#renderCanvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+      }
+      #status {
+        position: fixed;
+        top: 8px;
+        left: 8px;
+        font: 12px/1.4 monospace;
+        background: rgba(0, 0, 0, 0.6);
+        color: #fff;
+        padding: 6px 10px;
+        border-radius: 4px;
+        white-space: pre;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+
+  <body>
+    <canvas id="renderCanvas"></canvas>
+    <div id="status">loading…</div>
+
+    <script type="importmap">
+      {
+        "imports": {
+          "@babylonjs/core": "https://cdn.jsdelivr.net/npm/@babylonjs/core@8.56.2/+esm",
+          "@babylonjs/loaders": "https://cdn.jsdelivr.net/npm/@babylonjs/loaders@8.56.2/+esm",
+          "@babylonjs/loaders/glTF/2.0": "https://cdn.jsdelivr.net/npm/@babylonjs/loaders@8.56.2/glTF/2.0/index.js",
+          "@babylonjs/loaders/glTF/2.0/glTFLoader": "https://cdn.jsdelivr.net/npm/@babylonjs/loaders@8.56.2/glTF/2.0/glTFLoader.js",
+          "@babylonjs/loaders/glTF/2.0/glTFLoaderInterfaces": "https://cdn.jsdelivr.net/npm/@babylonjs/loaders@8.56.2/glTF/2.0/glTFLoaderInterfaces.js",
+          "@babylonjs/loaders/glTF/2.0/glTFLoaderExtensionRegistry": "https://cdn.jsdelivr.net/npm/@babylonjs/loaders@8.56.2/glTF/2.0/glTFLoaderExtensionRegistry.js",
+          "@babylonjs/loaders/glTF/glTFFileLoader": "https://cdn.jsdelivr.net/npm/@babylonjs/loaders@8.56.2/glTF/glTFFileLoader.js",
+          "@h-yanagawa/babylon-vrm-core": "../lib/babylon-vrm-core.module.js"
+        }
+      }
+    </script>
+
+    <script type="module">
+      import {
+        ArcRotateCamera,
+        Color3,
+        Color4,
+        Engine,
+        HemisphericLight,
+        Scene,
+        Vector3,
+      } from '@babylonjs/core';
+      // Side-effect import to register the glTF/.glb scene loader plugin.
+      import '@babylonjs/loaders/glTF/2.0';
+      import { loadVrmAsync } from '@h-yanagawa/babylon-vrm-core';
+
+      const status = document.getElementById('status');
+      function log(text) {
+        status.textContent = text;
+        console.log(text);
+      }
+
+      const canvas = document.getElementById('renderCanvas');
+      const engine = new Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true });
+      const scene = new Scene(engine);
+      scene.clearColor = new Color4(0.1, 0.1, 0.12, 1);
+
+      const camera = new ArcRotateCamera('cam', Math.PI / 2, Math.PI / 2.4, 3, new Vector3(0, 1, 0), scene);
+      camera.attachControl(canvas, true);
+      camera.wheelPrecision = 100;
+      camera.lowerRadiusLimit = 0.5;
+      camera.upperRadiusLimit = 8;
+
+      const hemi = new HemisphericLight('hemi', new Vector3(0, 1, 0), scene);
+      hemi.intensity = 1.2;
+      hemi.diffuse = new Color3(1, 1, 1);
+
+      try {
+        log('loading VRM…');
+        const vrm = await loadVrmAsync(
+          scene,
+          // The fork ships sample VRMs under three-vrm-animation/examples/.
+          // For local browsing, copy or symlink one alongside this HTML, or
+          // change the URL to a model you have available.
+          '../../three-vrm-animation/examples/models/VRM1_Constraint_Twist_Sample.vrm',
+        );
+
+        log(
+          [
+            'VRM loaded',
+            `meta:     ${vrm.meta?.metaVersion ?? 'none'}`,
+            `humanoid: ${vrm.humanoid ? 'ok' : 'none'}`,
+            `meshes:   ${vrm.meshes.length}`,
+          ].join('\n'),
+        );
+
+        scene.onBeforeRenderObservable.add(() => {
+          vrm.update(engine.getDeltaTime() / 1000);
+        });
+      } catch (err) {
+        log('error: ' + (err?.message ?? err));
+        console.error(err);
+      }
+
+      engine.runRenderLoop(() => scene.render());
+      window.addEventListener('resize', () => engine.resize());
+    </script>
+  </body>
+</html>
