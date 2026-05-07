@@ -16,7 +16,7 @@ Target scope: `@h-yanagawa/` (placeholder). License: MIT (inherited).
 | M1 | `babylon-vrm-core` — loader plugin, humanoid, meta | ✅ done |
 | M2 | Expressions / LookAt / FirstPerson | ✅ done |
 | M3 | `babylon-vrm-animation` | ✅ done |
-| M4 | `babylon-vrm-node-constraint` | pending |
+| M4 | `babylon-vrm-node-constraint` | ✅ done |
 | M5 | `babylon-vrm-springbone` | pending |
 | M6 | `babylon-vrm-materials-mtoon` Phase A (ShaderMaterial) | pending |
 | M7 | `babylon-vrm-materials-v0compat` | pending |
@@ -380,21 +380,104 @@ pnpm build         # 10 packages built green
   every shim change is uglier than it sounds, but it's the only
   reliable option without server-side cache headers.
 
+## M4 — What Landed
+
+New package `packages/babylon-vrm-node-constraint/` (scope
+`@h-yanagawa/`). Adds VRMC_node_constraint support: aim, rotation,
+and roll constraints, with the dependency-aware manager that
+three-vrm uses.
+
+### Constraint classes (`src/`)
+
+- `VRMNodeConstraint.ts` — abstract base with `destination`/`source`/
+  `weight`/`dependencies`/`setInitState()`/`update()`.
+- `VRMAimConstraint.ts` — rotates the destination so a chosen local
+  axis (`PositiveX..NegativeZ`) points at the source's world
+  position. Uses `setFromUnitVectorsToRef` from babylon-vrm-core.
+- `VRMRotationConstraint.ts` — `dstQ = restDst * (invRestSrc * curSrc)`,
+  then slerp-blended into the destination by `weight`.
+- `VRMRollConstraint.ts` — swing-twist decomposition: rotates the
+  roll axis through the precomputed delta, builds a from-to
+  quaternion that cancels the swing, leaving only the roll component.
+- `VRMNodeConstraintManager.ts` — topological-sort recursion that
+  walks the destinations of each constraint's dependency tree before
+  the constraint itself, mirroring three-vrm exactly.
+
+### Loader plumbing
+
+- `VRMNodeConstraintLoaderExtension.ts` is a Babylon
+  `IGLTFLoaderExtension` for `VRMC_node_constraint`. Note the
+  extension lives **per-node** (not at the document root) — each
+  glTF node may carry `node.extensions.VRMC_node_constraint`. We
+  walk every node in `onReady`, build a constraint of the
+  appropriate kind against the resolved `_babylonTransformNode`s,
+  and call `manager.setInitState()` once.
+- `installVrmNodeConstraints.ts` exposes
+  `beforeLoadVrmCaptureNodeConstraints()` — same observer-capture
+  pattern as the other packages — and a small helper
+  `attachVrmNodeConstraintsUpdate(scene, manager, vrm)` that wires
+  the `manager.update()` call after `vrm.update(delta)` on
+  `scene.onBeforeRenderObservable`.
+
+### Test & demo
+
+- `src/tests/loadConstraints.integration.test.ts` loads
+  `VRM1_Constraint_Twist_Sample.vrm`, asserts the manager exists
+  with more than zero constraints, and runs `update()` without
+  throwing.
+- The compare demos drive `nodeConstraintManager.update()` after
+  the per-frame VRM update, and synchronise `.vrma` playback start
+  to the next 5-second wall-clock boundary so the two iframes lock
+  to the same frame.
+
+### Status
+
+```
+pnpm test          # 17 files, 108 tests passing (1 new for M4)
+pnpm build         # 11 packages built green
+```
+
+### Critical fix uncovered while wiring M4: right-handed scene
+
+Once we started reading world matrices in constraint math, the
+hips-region skinning came out Y-flipped on the Babylon side (shirt
+hem inverted, shorts above the waistline). The bug was unrelated to
+the constraint formulas: Babylon's default scene is left-handed;
+glTF/VRM are authored right-handed. Babylon's loader inserts a root
+mirror so meshes render correctly, but that mirror leaks into matrix
+decompositions performed downstream.
+
+Fix: `loadVrmAsync` now defaults `forceRightHandedSystem: true` and
+sets `scene.useRightHandedSystem = true` if the scene was still in
+the left-handed default. Pass the option as `false` to opt out
+(only sensible if the caller has already configured the scene's
+coordinate system).
+
+Lessons:
+
+- `Babylon's Quaternion.multiplyToRef(b, result)` is `result = this * b` —
+  matches three's `a.multiply(b)` (`a = a * b`); three's
+  `a.premultiply(b)` (`a = b * a`) is therefore
+  `b.multiplyToRef(a, a)` in Babylon. Audited every premultiply
+  site by hand.
+- VRMA samples we reused (`VRM1_Constraint_Twist_Sample.vrm`) lean
+  heavily on aim+roll (no rotation constraints), so the aim path
+  was the one that needed scrutiny.
+
 ## How to Continue
 
-Pick up at M4 — `babylon-vrm-node-constraint` (VRMC_node_constraint:
-aim/rotation/roll bone constraints). Plan-recommended order:
+Pick up at M5 — `babylon-vrm-springbone` (VRMC_springBone): hair,
+skirt, and accessory dynamics. Plan-recommended order:
 
-1. Port `VRMAimConstraint` (rotates a destination bone so its chosen
-   axis points at a source's world position).
-2. Port `VRMRotationConstraint` (relays a source bone's delta
-   rotation onto a destination).
-3. Port `VRMRollConstraint` (extracts the single-axis roll component
-   of a source delta).
-4. `VRMNodeConstraintManager` with topological dependency sort.
-5. Loader extension keyed on `VRMC_node_constraint`.
+1. Port `VRMSpringBoneJoint.update(delta)` — Verlet integration on
+   a "tail" point in world space, then convert back to a bone-local
+   quaternion via `setFromUnitVectorsToRef`.
+2. Three collider shapes: sphere, capsule, plane (signed-distance
+   `calculateCollision` interface).
+3. `VRMSpringBoneManager` with the same topological ancestor sort
+   as M4's manager.
+4. Loader extension keyed on `VRMC_springBone`.
 
-All math is engine-agnostic; the only Babylon-specific bits are
-quaternion-multiply ordering (`a.multiplyToRef(b, dst) ⇒ dst = a*b`,
-inverse of three's in-place `a.multiply(b) ⇒ a = a*b`) and the
-`Quaternion.SlerpToRef(a, b, t, ref)` API.
+The two M4-grade gotchas to remember: (a) Babylon scene must be
+right-handed (loadVrmAsync now handles it by default), (b)
+quaternion premultiplies are inverted vs three.js.

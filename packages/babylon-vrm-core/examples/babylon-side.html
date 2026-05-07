@@ -50,7 +50,8 @@
           "@babylonjs/loaders/glTF/2.0/glTFLoaderExtensionRegistry": "./babylon-loaders-shim.js?v=m3",
           "@babylonjs/loaders/glTF/glTFFileLoader": "./babylon-loaders-shim.js?v=m3",
           "@h-yanagawa/babylon-vrm-core": "../lib/babylon-vrm-core.module.js",
-          "@h-yanagawa/babylon-vrm-animation": "../../babylon-vrm-animation/lib/babylon-vrm-animation.module.js"
+          "@h-yanagawa/babylon-vrm-animation": "../../babylon-vrm-animation/lib/babylon-vrm-animation.module.js",
+          "@h-yanagawa/babylon-vrm-node-constraint": "../../babylon-vrm-node-constraint/lib/babylon-vrm-node-constraint.module.js"
         }
       }
     </script>
@@ -72,6 +73,7 @@
       } from '@babylonjs/core';
       import { loadVrmAsync } from '@h-yanagawa/babylon-vrm-core';
       import { createVRMAnimationGroup, loadVrmAnimationAsync } from '@h-yanagawa/babylon-vrm-animation';
+      import { beforeLoadVrmCaptureNodeConstraints } from '@h-yanagawa/babylon-vrm-node-constraint';
 
       const status = document.getElementById('status');
       const setStatus = (lines) =>
@@ -80,6 +82,8 @@
       const canvas = document.getElementById('renderCanvas');
       const engine = new Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true });
       const scene = new Scene(engine);
+      // `loadVrmAsync` defaults to forcing scene.useRightHandedSystem
+      // because VRM is authored in glTF's right-handed convention.
       scene.clearColor = new Color4(0.066, 0.078, 0.094, 1);
 
       // Match three-side.html: PerspectiveCamera fov 30° vertical,
@@ -108,10 +112,17 @@
 
       try {
         setStatus('loading VRM…');
+        // M4: capture the constraint manager that the loader extension
+        // builds during this load.
+        const constraintCapture = beforeLoadVrmCaptureNodeConstraints();
+
         const vrm = await loadVrmAsync(
           scene,
           '../../three-vrm-animation/examples/models/VRM1_Constraint_Twist_Sample.vrm',
         );
+
+        const nodeConstraintManager = constraintCapture.getManager();
+        constraintCapture.dispose();
 
         setStatus([
           'babylon-vrm',
@@ -127,18 +138,27 @@
         );
         if (vrmAnims.length > 0) {
           const handle = createVRMAnimationGroup(vrmAnims[0], vrm, scene, { name: 'vrma' });
-          handle.group.play(true);
+          // Sync playback start with the three-side iframe by waiting
+          // until `Date.now()` crosses a 5-second boundary. Both demos
+          // share the same wall clock so play() fires on the same
+          // millisecond.
+          const startAt = Math.ceil(Date.now() / 5000) * 5000;
           setStatus([
             'babylon-vrm + .vrma',
             `meta:     ${vrm.meta?.metaVersion ?? 'none'}`,
             `humanoid: ${vrm.humanoid ? 'ok' : 'none'}`,
             `bones:    ${vrmAnims[0].humanoidTracks.rotation.size}`,
             `duration: ${vrmAnims[0].duration.toFixed(2)}s`,
+            `start at: ${new Date(startAt).toLocaleTimeString()}`,
           ]);
+          setTimeout(() => handle.group.play(true), startAt - Date.now());
         }
 
         scene.onBeforeRenderObservable.add(() => {
           vrm.update(engine.getDeltaTime() / 1000);
+          // M4: apply node constraints (aim/rotation/roll) AFTER
+          // humanoid update so constraints see the current pose.
+          nodeConstraintManager?.update();
         });
       } catch (err) {
         setStatus('error: ' + (err?.message ?? err));

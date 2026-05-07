@@ -40,7 +40,8 @@
           "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
           "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
           "@pixiv/three-vrm-core": "../../three-vrm-core/lib/three-vrm-core.module.js",
-          "@pixiv/three-vrm-animation": "../../three-vrm-animation/lib/three-vrm-animation.module.js"
+          "@pixiv/three-vrm-animation": "../../three-vrm-animation/lib/three-vrm-animation.module.js",
+          "@pixiv/three-vrm-node-constraint": "../../three-vrm-node-constraint/lib/three-vrm-node-constraint.module.js"
         }
       }
     </script>
@@ -55,6 +56,7 @@
       import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
       import { VRMCoreLoaderPlugin } from '@pixiv/three-vrm-core';
       import { VRMAnimationLoaderPlugin, createVRMAnimationClip } from '@pixiv/three-vrm-animation';
+      import { VRMNodeConstraintLoaderPlugin } from '@pixiv/three-vrm-node-constraint';
 
       const status = document.getElementById('status');
       const setStatus = (lines) =>
@@ -83,25 +85,43 @@
 
       const loader = new GLTFLoader();
       loader.register((parser) => new VRMCoreLoaderPlugin(parser, { autoUpdateHumanBones: true }));
+      loader.register((parser) => new VRMNodeConstraintLoaderPlugin(parser));
 
       let vrmCore = null;
       let mixer = null;
+      let action = null;
+      let nodeConstraintManager = null;
+      let mixerActive = false;
 
       try {
         setStatus('loading VRM…');
         const gltf = await loader.loadAsync('../../three-vrm-animation/examples/models/VRM1_Constraint_Twist_Sample.vrm');
         scene.add(gltf.scene);
         vrmCore = gltf.userData.vrmCore;
+        nodeConstraintManager = gltf.userData.vrmNodeConstraintManager ?? null;
 
         // M3: load and play a .vrma clip on the loaded VRM.
         const animLoader = new GLTFLoader();
         animLoader.register((parser) => new VRMAnimationLoaderPlugin(parser));
         const animGltf = await animLoader.loadAsync('../../three-vrm-animation/examples/models/test.vrma');
         const vrmAnim = animGltf.userData.vrmAnimations?.[0];
+        let startAt = null;
         if (vrmAnim) {
           const clip = createVRMAnimationClip(vrmAnim, vrmCore);
           mixer = new THREE.AnimationMixer(vrmCore.scene ?? gltf.scene);
-          mixer.clipAction(clip).play();
+          action = mixer.clipAction(clip);
+          action.play();
+          action.paused = true;
+
+          // Sync playback start with the babylon-side iframe by waiting
+          // until `Date.now()` crosses a 5-second boundary. Both demos
+          // share the same wall clock.
+          startAt = Math.ceil(Date.now() / 5000) * 5000;
+          setTimeout(() => {
+            action.time = 0;
+            action.paused = false;
+            mixerActive = true;
+          }, startAt - Date.now());
         }
 
         setStatus([
@@ -110,6 +130,7 @@
           `humanoid: ${vrmCore.humanoid ? 'ok' : 'none'}`,
           `bones:    ${vrmAnim?.humanoidTracks.rotation.size ?? 0}`,
           `duration: ${vrmAnim?.duration?.toFixed(2) ?? '?'}s`,
+          startAt != null ? `start at: ${new Date(startAt).toLocaleTimeString()}` : '',
         ]);
       } catch (err) {
         setStatus('error: ' + (err?.message ?? err));
@@ -126,8 +147,11 @@
       function animate() {
         requestAnimationFrame(animate);
         const dt = clock.getDelta();
-        if (mixer) mixer.update(dt);
+        // Only advance the mixer once the wall-clock-synced start time
+        // has been reached.
+        if (mixerActive && mixer) mixer.update(dt);
         if (vrmCore) vrmCore.update(dt);
+        if (nodeConstraintManager) nodeConstraintManager.update();
         renderer.render(scene, camera);
       }
       animate();

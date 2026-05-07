@@ -13,6 +13,17 @@ export interface LoadVrmAsyncOptions {
    */
   pluginExtension?: string;
   onProgress?: (event: { lengthComputable: boolean; loaded: number; total: number }) => void;
+  /**
+   * VRM avatars are authored in glTF's right-handed coordinate system.
+   * Babylon's default scene is left-handed, which causes node-constraint
+   * math (and any code that decomposes world matrices) to come out
+   * Y-flipped on hips skinning. We default to forcing
+   * `scene.useRightHandedSystem = true` on the supplied scene during
+   * load. Pass `false` to opt out — only sensible if the caller has
+   * already configured the coordinate system or has built the rest of
+   * their scene around the left-handed default.
+   */
+  forceRightHandedSystem?: boolean;
 }
 
 /**
@@ -34,6 +45,10 @@ export async function loadVrmAsync(
   source: string | File | ArrayBufferView,
   options: LoadVrmAsyncOptions = {},
 ): Promise<BabylonVRM> {
+  if (options.forceRightHandedSystem !== false && !scene.useRightHandedSystem) {
+    scene.useRightHandedSystem = true;
+  }
+
   registerVRMCoreLoaderExtension(options.vrmCore ?? {});
 
   let capturedExtension: VRMCoreLoaderExtension | null = null;
