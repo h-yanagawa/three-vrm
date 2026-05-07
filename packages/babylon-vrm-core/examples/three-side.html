@@ -41,7 +41,8 @@
           "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
           "@pixiv/three-vrm-core": "../../three-vrm-core/lib/three-vrm-core.module.js",
           "@pixiv/three-vrm-animation": "../../three-vrm-animation/lib/three-vrm-animation.module.js",
-          "@pixiv/three-vrm-node-constraint": "../../three-vrm-node-constraint/lib/three-vrm-node-constraint.module.js"
+          "@pixiv/three-vrm-node-constraint": "../../three-vrm-node-constraint/lib/three-vrm-node-constraint.module.js",
+          "@pixiv/three-vrm-springbone": "../../three-vrm-springbone/lib/three-vrm-springbone.module.js"
         }
       }
     </script>
@@ -57,6 +58,7 @@
       import { VRMCoreLoaderPlugin } from '@pixiv/three-vrm-core';
       import { VRMAnimationLoaderPlugin, createVRMAnimationClip } from '@pixiv/three-vrm-animation';
       import { VRMNodeConstraintLoaderPlugin } from '@pixiv/three-vrm-node-constraint';
+      import { VRMSpringBoneLoaderPlugin } from '@pixiv/three-vrm-springbone';
 
       const status = document.getElementById('status');
       const setStatus = (lines) =>
@@ -86,11 +88,13 @@
       const loader = new GLTFLoader();
       loader.register((parser) => new VRMCoreLoaderPlugin(parser, { autoUpdateHumanBones: true }));
       loader.register((parser) => new VRMNodeConstraintLoaderPlugin(parser));
+      loader.register((parser) => new VRMSpringBoneLoaderPlugin(parser));
 
       let vrmCore = null;
       let mixer = null;
       let action = null;
       let nodeConstraintManager = null;
+      let springBoneManager = null;
       let mixerActive = false;
 
       try {
@@ -99,6 +103,7 @@
         scene.add(gltf.scene);
         vrmCore = gltf.userData.vrmCore;
         nodeConstraintManager = gltf.userData.vrmNodeConstraintManager ?? null;
+        springBoneManager = gltf.userData.vrmSpringBoneManager ?? null;
 
         // M3: load and play a .vrma clip on the loaded VRM.
         const animLoader = new GLTFLoader();
@@ -152,6 +157,13 @@
         if (mixerActive && mixer) mixer.update(dt);
         if (vrmCore) vrmCore.update(dt);
         if (nodeConstraintManager) nodeConstraintManager.update();
+        // Keep the spring-bone manager symmetric with babylon-side:
+        // both engines have it loaded but skip per-frame update for
+        // now so the demos stay visually comparable. Re-enable once
+        // Babylon-side Verlet matches three's reference.
+        if (springBoneManager) {
+          // springBoneManager.update(dt)
+        }
         renderer.render(scene, camera);
       }
       animate();

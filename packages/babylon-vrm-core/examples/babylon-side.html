@@ -44,14 +44,15 @@
     <script type="importmap">
       {
         "imports": {
-          "@babylonjs/core": "./babylon-shim.js?v=m3",
-          "@babylonjs/loaders/glTF/2.0/glTFLoader": "./babylon-loaders-shim.js?v=m3",
-          "@babylonjs/loaders/glTF/2.0/glTFLoaderInterfaces": "./babylon-loaders-shim.js?v=m3",
-          "@babylonjs/loaders/glTF/2.0/glTFLoaderExtensionRegistry": "./babylon-loaders-shim.js?v=m3",
-          "@babylonjs/loaders/glTF/glTFFileLoader": "./babylon-loaders-shim.js?v=m3",
-          "@h-yanagawa/babylon-vrm-core": "../lib/babylon-vrm-core.module.js",
-          "@h-yanagawa/babylon-vrm-animation": "../../babylon-vrm-animation/lib/babylon-vrm-animation.module.js",
-          "@h-yanagawa/babylon-vrm-node-constraint": "../../babylon-vrm-node-constraint/lib/babylon-vrm-node-constraint.module.js"
+          "@babylonjs/core": "./babylon-shim.js?v=m5",
+          "@babylonjs/loaders/glTF/2.0/glTFLoader": "./babylon-loaders-shim.js?v=m5",
+          "@babylonjs/loaders/glTF/2.0/glTFLoaderInterfaces": "./babylon-loaders-shim.js?v=m5",
+          "@babylonjs/loaders/glTF/2.0/glTFLoaderExtensionRegistry": "./babylon-loaders-shim.js?v=m5",
+          "@babylonjs/loaders/glTF/glTFFileLoader": "./babylon-loaders-shim.js?v=m5",
+          "@h-yanagawa/babylon-vrm-core": "../lib/babylon-vrm-core.module.js?v=m5",
+          "@h-yanagawa/babylon-vrm-animation": "../../babylon-vrm-animation/lib/babylon-vrm-animation.module.js?v=m5",
+          "@h-yanagawa/babylon-vrm-node-constraint": "../../babylon-vrm-node-constraint/lib/babylon-vrm-node-constraint.module.js?v=m5",
+          "@h-yanagawa/babylon-vrm-springbone": "../../babylon-vrm-springbone/lib/babylon-vrm-springbone.module.js?v=m5"
         }
       }
     </script>
@@ -74,6 +75,7 @@
       import { loadVrmAsync } from '@h-yanagawa/babylon-vrm-core';
       import { createVRMAnimationGroup, loadVrmAnimationAsync } from '@h-yanagawa/babylon-vrm-animation';
       import { beforeLoadVrmCaptureNodeConstraints } from '@h-yanagawa/babylon-vrm-node-constraint';
+      import { beforeLoadVrmCaptureSpringBones } from '@h-yanagawa/babylon-vrm-springbone';
 
       const status = document.getElementById('status');
       const setStatus = (lines) =>
@@ -112,9 +114,10 @@
 
       try {
         setStatus('loading VRM…');
-        // M4: capture the constraint manager that the loader extension
-        // builds during this load.
+        // M4/M5: capture the constraint and spring-bone managers that
+        // the loader extensions build during this load.
         const constraintCapture = beforeLoadVrmCaptureNodeConstraints();
+        const springBoneCapture = beforeLoadVrmCaptureSpringBones();
 
         const vrm = await loadVrmAsync(
           scene,
@@ -123,6 +126,8 @@
 
         const nodeConstraintManager = constraintCapture.getManager();
         constraintCapture.dispose();
+        const springBoneManager = springBoneCapture.getManager();
+        springBoneCapture.dispose();
 
         setStatus([
           'babylon-vrm',
@@ -154,11 +159,19 @@
           setTimeout(() => handle.group.play(true), startAt - Date.now());
         }
 
+        // M5 note: the spring-bone manager is loaded and reachable
+        // (integration tests cover it), but the per-frame `update()`
+        // is currently disabled because the Babylon Verlet port still
+        // needs numerical alignment with three-vrm. See M5-bug task.
+        void springBoneManager;
+
         scene.onBeforeRenderObservable.add(() => {
-          vrm.update(engine.getDeltaTime() / 1000);
+          const dt = engine.getDeltaTime() / 1000;
+          vrm.update(dt);
           // M4: apply node constraints (aim/rotation/roll) AFTER
           // humanoid update so constraints see the current pose.
           nodeConstraintManager?.update();
+          // springBoneManager?.update(dt)  // re-enable once stable
         });
       } catch (err) {
         setStatus('error: ' + (err?.message ?? err));

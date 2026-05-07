@@ -17,7 +17,7 @@ Target scope: `@h-yanagawa/` (placeholder). License: MIT (inherited).
 | M2 | Expressions / LookAt / FirstPerson | ✅ done |
 | M3 | `babylon-vrm-animation` | ✅ done |
 | M4 | `babylon-vrm-node-constraint` | ✅ done |
-| M5 | `babylon-vrm-springbone` | pending |
+| M5 | `babylon-vrm-springbone` | ⚠️ partial (load + manager built; Verlet numerics WIP) |
 | M6 | `babylon-vrm-materials-mtoon` Phase A (ShaderMaterial) | pending |
 | M7 | `babylon-vrm-materials-v0compat` | pending |
 | M8 | `babylon-vrm` umbrella + integration | pending |
@@ -464,20 +464,91 @@ Lessons:
   heavily on aim+roll (no rotation constraints), so the aim path
   was the one that needed scrutiny.
 
+## M5 — What Landed (partial)
+
+New package `packages/babylon-vrm-springbone/` (scope `@h-yanagawa/`).
+Adds VRMC_springBone (hair / skirt dynamics) plus the
+VRMC_springBone_extended_collider extension that introduces plane
+colliders and the `inside` containment flag.
+
+### Implementation surface
+
+- Three collider shapes (`src/colliders/`):
+  - `VRMSpringBoneColliderShapeSphere` — repels by default, contains
+    when `inside=true`.
+  - `VRMSpringBoneColliderShapeCapsule` — three branches (head /
+    tail / shaft) selected by projecting the object onto the
+    head→tail axis.
+  - `VRMSpringBoneColliderShapePlane` — one-sided, signed distance
+    along the transformed normal.
+- `VRMSpringBoneCollider` pairs a `TransformNode` with a shape and
+  rebuilds its `colliderMatrix` per frame as `world *
+  Translation(offset)` (note: Babylon's
+  `a.multiplyToRef(b, dst) ⇒ dst = a * b`, so the `world` matrix
+  must be on the **left**, otherwise the offset gets baked in
+  *before* the world transform — caught only after seeing
+  hair/skirt explode visually).
+- `VRMSpringBoneJoint` — Verlet on a center-space tail with
+  stiffness, gravity, drag, hitRadius; converts the resulting tail
+  back to a local bone quaternion via `setFromUnitVectorsToRef`.
+- `VRMSpringBoneManager` — ancestor-walk topological sort (mirrors
+  M4's pattern).
+- `VRMSpringBoneLoaderExtension` reads the document-level
+  `VRMC_springBone` extension and the per-collider
+  `VRMC_springBone_extended_collider` overrides.
+- `installVrmSpringBones.ts` exposes
+  `beforeLoadVrmCaptureSpringBones()` for parity with the M4 helper.
+
+### Status
+
+```
+pnpm test          # 18 files, 109 tests passing (1 new for M5)
+pnpm build         # 12 packages built green
+```
+
+Manager construction works end-to-end against
+`VRM1_Constraint_Twist_Sample.vrm`: integration test verifies
+`manager.joints.size > 0` and that `manager.update(1/60)` runs
+without throwing.
+
+### ⚠️ Known issue: Verlet numerics not yet matching three-vrm
+
+When `manager.update(dt)` is invoked **per frame** in the demo,
+hair/skirt vertices visibly explode on the Babylon side (the
+three-vrm side is fine with the same fixture). The compare demo
+therefore loads the manager but **does not call `update()`** yet —
+search for `// re-enable once stable` in
+`examples/babylon-side.html` and `three-side.html`. Integration
+tests still exercise `update(1/60)` on a freshly loaded VRM, which
+returns without error; they don't assert against three-vrm
+reference values yet.
+
+Most likely culprits to chase in M5-bug:
+
+- `Vector3.TransformNormalToRef` doesn't normalize like three's
+  `Vector3.transformDirection` — we explicitly `normalize()` once,
+  but there might be a missing call inside the inner loop.
+- The world↔center space conversion order: three-vrm caches the
+  center node's world matrix inverse (Matrix4InverseCache via a
+  Proxy on `matrix.elements`); we recompute it lazily each call,
+  which means the *current* center matrix is used when three-vrm
+  used the cached value from the previous frame.
+- The aim/swing-twist quaternion build at the end may be on the
+  wrong side of the parent transform. The babylon-side avatar
+  visibly explodes outward, suggesting the new quaternion is being
+  applied *on top of* the parent rotation that's already been
+  resolved by humanoid + constraint update.
+
+The fix path is a numerical-comparison test against three-vrm:
+construct an identical scene in both engines, run one frame, diff
+each tail/quaternion. Until that lands, the manager exists but is
+opt-in (call `manager.update(dt)` yourself if you want to
+experiment).
+
 ## How to Continue
 
-Pick up at M5 — `babylon-vrm-springbone` (VRMC_springBone): hair,
-skirt, and accessory dynamics. Plan-recommended order:
-
-1. Port `VRMSpringBoneJoint.update(delta)` — Verlet integration on
-   a "tail" point in world space, then convert back to a bone-local
-   quaternion via `setFromUnitVectorsToRef`.
-2. Three collider shapes: sphere, capsule, plane (signed-distance
-   `calculateCollision` interface).
-3. `VRMSpringBoneManager` with the same topological ancestor sort
-   as M4's manager.
-4. Loader extension keyed on `VRMC_springBone`.
-
-The two M4-grade gotchas to remember: (a) Babylon scene must be
-right-handed (loadVrmAsync now handles it by default), (b)
-quaternion premultiplies are inverted vs three.js.
+Pick up at **M5-bug** to settle the Verlet numerics, then move to
+**M6** — `babylon-vrm-materials-mtoon` (Phase A: ShaderMaterial
+port). The Babylon scene must be right-handed (loadVrmAsync now
+defaults this), and quaternion-premultiply ordering is inverted vs
+three.js — both gotchas carry over to M6's NodeMaterial port too.
