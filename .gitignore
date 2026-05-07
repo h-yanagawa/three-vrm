@@ -7,3 +7,7 @@
 /packages/*/lib
 /packages/*/types
 /tmp
+
+# Local browser-test artefacts
+/.playwright-mcp/
+/*.png

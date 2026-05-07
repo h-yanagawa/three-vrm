@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>babylon-side — VRM humanoid</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #111;
+      }
+      canvas#renderCanvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+      }
+      #status {
+        position: fixed;
+        top: 8px;
+        left: 8px;
+        font: 11px/1.4 monospace;
+        background: rgba(0, 0, 0, 0.6);
+        color: #fff;
+        padding: 4px 8px;
+        border-radius: 4px;
+        white-space: pre;
+        pointer-events: none;
+      }
+    </style>
+
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.js"></script>
+  </head>
+
+  <body>
+    <canvas id="renderCanvas"></canvas>
+    <div id="status">loading…</div>
+
+    <script type="importmap">
+      {
+        "imports": {
+          "@babylonjs/core": "./babylon-shim.js",
+          "@babylonjs/loaders/glTF/2.0/glTFLoader": "./babylon-loaders-shim.js",
+          "@babylonjs/loaders/glTF/2.0/glTFLoaderInterfaces": "./babylon-loaders-shim.js",
+          "@babylonjs/loaders/glTF/2.0/glTFLoaderExtensionRegistry": "./babylon-loaders-shim.js",
+          "@babylonjs/loaders/glTF/glTFFileLoader": "./babylon-loaders-shim.js",
+          "@h-yanagawa/babylon-vrm-core": "../lib/babylon-vrm-core.module.js"
+        }
+      }
+    </script>
+
+    <script type="module">
+      import {
+        ArcRotateCamera,
+        Color3,
+        Color4,
+        DirectionalLight,
+        Engine,
+        HemisphericLight,
+        MeshBuilder,
+        Quaternion,
+        Scene,
+        StandardMaterial,
+        Vector3,
+      } from '@babylonjs/core';
+      import { loadVrmAsync } from '@h-yanagawa/babylon-vrm-core';
+
+      const status = document.getElementById('status');
+      const setStatus = (lines) =>
+        (status.textContent = Array.isArray(lines) ? lines.join('\n') : lines);
+
+      const canvas = document.getElementById('renderCanvas');
+      const engine = new Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true });
+      const scene = new Scene(engine);
+      scene.clearColor = new Color4(0.066, 0.078, 0.094, 1);
+
+      const camera = new ArcRotateCamera('cam', Math.PI / 2, Math.PI / 2.4, 3, new Vector3(0, 1, 0), scene);
+      camera.attachControl(canvas, true);
+      camera.wheelPrecision = 100;
+      camera.lowerRadiusLimit = 0.5;
+      camera.upperRadiusLimit = 8;
+
+      new HemisphericLight('hemi', new Vector3(0, 1, 0), scene).intensity = 0.6;
+      const dir = new DirectionalLight('dir', new Vector3(-1, -1, -1), scene);
+      dir.intensity = 1.5;
+
+      const grid = MeshBuilder.CreateGround('grid', { width: 5, height: 5, subdivisions: 10 }, scene);
+      const gridMat = new StandardMaterial('gridMat', scene);
+      gridMat.diffuseColor = new Color3(0.13, 0.13, 0.13);
+      gridMat.wireframe = true;
+      grid.material = gridMat;
+
+      try {
+        setStatus('loading VRM…');
+        const vrm = await loadVrmAsync(
+          scene,
+          '../../three-vrm-animation/examples/models/VRM1_Constraint_Twist_Sample.vrm',
+        );
+
+        setStatus([
+          'babylon-vrm',
+          `meta:     ${vrm.meta?.metaVersion ?? 'none'}`,
+          `humanoid: ${vrm.humanoid ? 'ok' : 'none'}`,
+          `meshes:   ${vrm.meshes.length}`,
+        ]);
+
+        // Mirror three-vrm's humanoid.html sample motion: sin-driven
+        // head and arm rotations, applied through the normalized rig.
+        const startTime = performance.now();
+        scene.onBeforeRenderObservable.add(() => {
+          const t = (performance.now() - startTime) / 1000;
+          const s = 0.25 * Math.PI * Math.sin(Math.PI * t);
+
+          const head = vrm.humanoid?.getNormalizedBoneNode('head');
+          if (head) head.rotationQuaternion = Quaternion.RotationYawPitchRoll(s, 0, 0);
+          const lua = vrm.humanoid?.getNormalizedBoneNode('leftUpperArm');
+          if (lua) lua.rotationQuaternion = Quaternion.RotationYawPitchRoll(0, 0, s);
+          const rua = vrm.humanoid?.getNormalizedBoneNode('rightUpperArm');
+          if (rua) rua.rotationQuaternion = Quaternion.RotationYawPitchRoll(0, s, 0);
+
+          vrm.update(engine.getDeltaTime() / 1000);
+        });
+      } catch (err) {
+        setStatus('error: ' + (err?.message ?? err));
+        console.error(err);
+      }
+
+      engine.runRenderLoop(() => scene.render());
+      window.addEventListener('resize', () => engine.resize());
+    </script>
+  </body>
+</html>

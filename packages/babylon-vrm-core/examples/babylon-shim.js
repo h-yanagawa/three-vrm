@@ -1,0 +1,35 @@
+// Re-exports Babylon's UMD globals as ESM named exports so that
+// @h-yanagawa/babylon-vrm-core (built with @babylonjs/core externalised)
+// can be loaded in plain HTML pages without a bundler.
+//
+// The HTML must load Babylon's UMD scripts via <script> BEFORE this
+// module is evaluated. Then the import map points
+// `@babylonjs/core` and the relevant deep paths at this shim.
+
+const B = /** @type {any} */ (globalThis).BABYLON;
+if (!B) {
+  throw new Error(
+    'babylon-shim.js: window.BABYLON is missing. Load Babylon UMD bundles before importing.',
+  );
+}
+
+// Common Babylon types used by babylon-vrm-core and the demos.
+export const ArcRotateCamera = B.ArcRotateCamera;
+export const Color3 = B.Color3;
+export const Color4 = B.Color4;
+export const DirectionalLight = B.DirectionalLight;
+export const Engine = B.Engine;
+export const HemisphericLight = B.HemisphericLight;
+export const LoadAssetContainerAsync = B.LoadAssetContainerAsync;
+export const Matrix = B.Matrix;
+export const MeshBuilder = B.MeshBuilder;
+export const NullEngine = B.NullEngine;
+export const Quaternion = B.Quaternion;
+export const RegisterSceneLoaderPlugin = B.RegisterSceneLoaderPlugin;
+export const Scene = B.Scene;
+export const SceneLoader = B.SceneLoader;
+export const StandardMaterial = B.StandardMaterial;
+export const Tools = B.Tools;
+export const TransformNode = B.TransformNode;
+export const Vector2 = B.Vector2;
+export const Vector3 = B.Vector3;

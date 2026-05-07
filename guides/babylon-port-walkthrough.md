@@ -145,9 +145,25 @@ metadata.
   `packages/three-vrm-animation/examples/models/VRM1_Constraint_Twist_Sample.vrm`
   via `NullEngine` and asserts that `meta.metaVersion === '1'` and
   the humanoid resolves both raw and normalized bone nodes.
-- `examples/basic.html` — browser demo. Open it from a static dev
-  server (the Babylon CDN imports require module URLs); see comments
-  in the file for the model path adjustment.
+- `examples/basic.html` — minimal browser demo: load a VRM with
+  default PBR materials and an interactive camera.
+- `examples/babylon-side.html` and `examples/three-side.html` — paired
+  demos that render the same VRM with the same humanoid sin-driven
+  motion in each engine.
+- `examples/compare.html` — side-by-side iframe wrapper around the two
+  paired demos. Useful to eyeball that both stacks reach the same
+  humanoid pose.
+- `examples/babylon-shim.js` and `examples/babylon-loaders-shim.js` —
+  tiny ESM modules that re-export Babylon's UMD globals. The HTML
+  demos load Babylon via `<script src=…cdn.babylonjs.com…>`, then the
+  import map maps `@babylonjs/core` and the relevant deep paths to
+  these shims. ESM-via-esm.sh proved unreliable because the glTF
+  loader plugin registration ran on a different module identity from
+  the runtime, breaking `.glb` scene loading.
+
+To browse the demos locally, serve the repo root (e.g.
+`python3 -m http.server 8765`) and open
+`http://localhost:8765/packages/babylon-vrm-core/examples/compare.html`.
 
 ### Status
 

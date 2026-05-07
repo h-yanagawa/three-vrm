@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>three-vrm vs babylon-vrm — humanoid side-by-side</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #111;
+        color: #eee;
+        font: 13px/1.4 system-ui, sans-serif;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        grid-template-rows: 28px 1fr;
+        height: 100vh;
+        gap: 1px;
+        background: #444;
+      }
+      .header {
+        background: #222;
+        padding: 6px 12px;
+        font-weight: 600;
+      }
+      iframe {
+        width: 100%;
+        height: 100%;
+        border: 0;
+        background: #111;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="grid">
+      <div class="header">three.js + @pixiv/three-vrm-core</div>
+      <div class="header">Babylon.js + @h-yanagawa/babylon-vrm-core</div>
+      <iframe src="./three-side.html" title="three side"></iframe>
+      <iframe src="./babylon-side.html" title="babylon side"></iframe>
+    </div>
+  </body>
+</html>
