@@ -95,7 +95,7 @@ async function buildPackage(absWorkingDir) {
     logLevel: 'info',
     color: true,
     minify: !DEV,
-    external: ['three'],
+    external: ['three', '@babylonjs/core', '@babylonjs/loaders'],
   };
 
   // == serve ========================================================================================

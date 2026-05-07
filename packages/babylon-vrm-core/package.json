@@ -1,0 +1,53 @@
+{
+  "name": "@h-yanagawa/babylon-vrm-core",
+  "version": "0.0.0",
+  "description": "The implementation of core features of VRM, for @h-yanagawa/babylon-vrm",
+  "license": "MIT",
+  "author": "Hikari YANAGAWA",
+  "files": [
+    "/lib/",
+    "/types/",
+    "LICENSE"
+  ],
+  "type": "module",
+  "main": "lib/babylon-vrm-core.module.js",
+  "types": "types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "import": "./lib/babylon-vrm-core.module.js",
+      "require": "./lib/babylon-vrm-core.cjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "version": "pnpm clean && pnpm build",
+    "dev": "cross-env SERVE=1 pnpm build-dev",
+    "clean": "rimraf docs/ lib/ types/",
+    "build": "pnpm build-dev && pnpm build-prod && pnpm build-types",
+    "build-js": "node ../../bin/build.mjs",
+    "build-dev": "cross-env NODE_ENV=development pnpm build-js",
+    "build-prod": "cross-env NODE_ENV=production pnpm build-js",
+    "build-types": "tsc --project ./tsconfig.build-types.json",
+    "lint": "eslint \"src/**/*.{ts,tsx}\" && prettier \"src/**/*.{ts,tsx}\" --check",
+    "lint-fix": "eslint \"src/**/*.{ts,tsx}\" --fix && prettier \"src/**/*.{ts,tsx}\" --write"
+  },
+  "lint-staged": {
+    "./src/**/*.{ts,tsx}": [
+      "eslint --fix",
+      "prettier --write"
+    ]
+  },
+  "dependencies": {
+    "@pixiv/types-vrm-0.0": "workspace:*",
+    "@pixiv/types-vrmc-vrm-1.0": "workspace:*"
+  },
+  "devDependencies": {
+    "@babylonjs/core": "^8.45.3",
+    "@babylonjs/loaders": "^8.45.3"
+  },
+  "peerDependencies": {
+    "@babylonjs/core": "^8.0.0 || ^9.0.0",
+    "@babylonjs/loaders": "^8.0.0 || ^9.0.0"
+  }
+}
