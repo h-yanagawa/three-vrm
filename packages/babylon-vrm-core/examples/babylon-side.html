@@ -44,15 +44,15 @@
     <script type="importmap">
       {
         "imports": {
-          "@babylonjs/core": "./babylon-shim.js?v=m6",
-          "@babylonjs/loaders/glTF/2.0/glTFLoader": "./babylon-loaders-shim.js?v=m6",
-          "@babylonjs/loaders/glTF/2.0/glTFLoaderInterfaces": "./babylon-loaders-shim.js?v=m6",
-          "@babylonjs/loaders/glTF/2.0/glTFLoaderExtensionRegistry": "./babylon-loaders-shim.js?v=m6",
-          "@babylonjs/loaders/glTF/glTFFileLoader": "./babylon-loaders-shim.js?v=m6",
-          "@h-yanagawa/babylon-vrm-core": "../lib/babylon-vrm-core.module.js?v=m6",
-          "@h-yanagawa/babylon-vrm-animation": "../../babylon-vrm-animation/lib/babylon-vrm-animation.module.js?v=m6",
-          "@h-yanagawa/babylon-vrm-node-constraint": "../../babylon-vrm-node-constraint/lib/babylon-vrm-node-constraint.module.js?v=m6",
-          "@h-yanagawa/babylon-vrm-springbone": "../../babylon-vrm-springbone/lib/babylon-vrm-springbone.module.js?v=m6"
+          "@babylonjs/core": "./babylon-shim.js?v=m7",
+          "@babylonjs/loaders/glTF/2.0/glTFLoader": "./babylon-loaders-shim.js?v=m7",
+          "@babylonjs/loaders/glTF/2.0/glTFLoaderInterfaces": "./babylon-loaders-shim.js?v=m7",
+          "@babylonjs/loaders/glTF/2.0/glTFLoaderExtensionRegistry": "./babylon-loaders-shim.js?v=m7",
+          "@babylonjs/loaders/glTF/glTFFileLoader": "./babylon-loaders-shim.js?v=m7",
+          "@h-yanagawa/babylon-vrm-core": "../lib/babylon-vrm-core.module.js?v=m7",
+          "@h-yanagawa/babylon-vrm-animation": "../../babylon-vrm-animation/lib/babylon-vrm-animation.module.js?v=m7",
+          "@h-yanagawa/babylon-vrm-node-constraint": "../../babylon-vrm-node-constraint/lib/babylon-vrm-node-constraint.module.js?v=m7",
+          "@h-yanagawa/babylon-vrm-springbone": "../../babylon-vrm-springbone/lib/babylon-vrm-springbone.module.js?v=m7"
         }
       }
     </script>
@@ -159,17 +159,11 @@
           setTimeout(() => handle.group.play(true), startAt - Date.now());
         }
 
-        // M5 — spring-bone update is still numerically off (visible
-        // mesh explosion on the demo). Re-enable this line locally
-        // when iterating on the Verlet port; keep it disabled in
-        // committed code so the demo stays watchable.
-        void springBoneManager;
-
         scene.onBeforeRenderObservable.add(() => {
           const dt = engine.getDeltaTime() / 1000;
           vrm.update(dt);
           nodeConstraintManager?.update();
-          // springBoneManager?.update(dt)
+          springBoneManager?.update(dt);
         });
       } catch (err) {
         setStatus('error: ' + (err?.message ?? err));

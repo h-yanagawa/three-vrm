@@ -32,11 +32,15 @@ export class VRMSpringBoneCollider {
     if (this.shape.offset != null) {
       const o = this.shape.offset;
       // three-vrm bakes the offset in the node's *local* space,
-      // i.e. `colliderMatrix = world * Translation(offset)`. In
-      // Babylon `a.multiplyToRef(b, dst) ⇒ dst = a*b`, so we put
-      // `world` on the left.
+      // i.e. (column-vector convention) `colliderMatrix = world * Translation(offset)`.
+      // Babylon uses the row-vector / row-major convention where
+      // `A.multiplyToRef(B, dst) ⇒ dst = A * B` and applying that to
+      // a row vector v gives `v * A * B` (apply A first, then B).
+      // To get "first translate by offset (in local frame), then move
+      // out to world", we want `Translation * world` — i.e.,
+      // Translation on the left of `multiplyToRef`.
       Matrix.TranslationToRef(o.x, o.y, o.z, this.colliderMatrix);
-      world.multiplyToRef(this.colliderMatrix, this.colliderMatrix);
+      this.colliderMatrix.multiplyToRef(world, this.colliderMatrix);
     } else {
       this.colliderMatrix.copyFrom(world);
     }

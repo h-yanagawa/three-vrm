@@ -145,12 +145,18 @@ export class VRMSpringBoneJoint {
     this._toCenterSpace(_nextTail, this._currentTail);
 
     // ─── Build new local quaternion ────────────────────────────────
-    // worldInitial = parentWorld * restLocal — bone's rest pose in
-    // world space. Inverting maps `nextTail` back into the rest-local
-    // frame so its direction can be compared to `_boneAxis`.
-    // Use distinct matrix scratches because Babylon's `invertToRef`
+    // We want a matrix that, applied to a world tail, returns the
+    // tail in the bone's rest-local frame. In math terms (column
+    // vectors) that is `(parentWorld * restLocal)^-1`. Babylon uses
+    // the row-vector / row-major convention: `A.multiplyToRef(B, dst)`
+    // produces `dst = A * B` in row-major math, so for row vectors,
+    // applying first restLocal then parentWorld means
+    // `restLocal * parentWorld`. (`parent.multiplyToRef(local, ...)`
+    // would silently compose the operations in the wrong order — the
+    // M5 spring-bone drift bug had its origin here.)
+    // Distinct matrix scratches because Babylon's `invertToRef`
     // shortcut path can stall when src and dst share storage.
-    _matParentWorld.multiplyToRef(this._initialLocalMatrix, _matWorldInitial);
+    this._initialLocalMatrix.multiplyToRef(_matParentWorld, _matWorldInitial);
     _matWorldInitial.invertToRef(_matInitialLocalInv);
     // Use TransformCoordinates (full affine) to match three-vrm's
     // `applyMatrix4` exactly — it accounts for the translation column.

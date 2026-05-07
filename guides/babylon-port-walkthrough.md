@@ -734,15 +734,37 @@ pnpm test          # 22 files, 119 tests passing (2 todo)
 pnpm build         # 16 packages built green
 ```
 
+## M5-bug — Resolved
+
+Root cause: `Babylon.Matrix.A.multiplyToRef(B, dst)` produces
+`dst = A * B` in Babylon's row-major / row-vector convention, which
+applies A *first* then B (the opposite operand-order semantics from
+three.js's column-vector `A.multiply(B)`). The spring-bone joint
+mirrored three's operand order verbatim — so the synthesized
+`worldSpaceInitialMatrixInv` was actually
+`(initialLocalMatrix * parentWorld)^-1` rather than the intended
+`(parentWorld * initialLocalMatrix)^-1`. The collider's
+`world * Translation(offset)` had the same operand-order inversion.
+
+Fix: swap operands in
+`packages/babylon-vrm-springbone/src/VRMSpringBoneJoint.ts` and
+`packages/babylon-vrm-springbone/src/colliders/VRMSpringBoneCollider.ts`.
+A new parity harness
+(`packages/babylon-vrm-springbone/src/tests/joint.parity.test.ts`)
+drives identical bone+child rigs through three-vrm and the Babylon
+port in lockstep across four scenarios (vertical bone, non-axial
+rest, animated parent, attached center node) and asserts quaternion
+agreement to `1e-9`.
+
+The compare demo
+(`packages/babylon-vrm-core/examples/babylon-side.html`) calls
+`springBoneManager.update(dt)` again, with the cache-bust query
+bumped to `?v=m7`.
+
 ## How to Continue
 
-The M0..M8 spine plus M6.1 (shaderized MToon) are complete. The
-remaining open item:
-
-- **M5-bug** — VRMSpringBoneJoint Verlet drift vs three-vrm
-  reference. Captured at length in
-  `guides/babylon-port-known-issues.md`. The compare demo loads the
-  manager but skips per-frame `update()` until this lands.
+The M0..M8 spine plus M6.1 (shaderized MToon) and M5-bug are
+resolved. The remaining items are post-MVP:
 
 Beyond that, **M9** (delete `three-vrm-*` packages once the
 remaining gaps close) and **M10** (NodeMaterial-based MToon for
@@ -755,6 +777,12 @@ The recurring gotchas across all remaining milestones:
 - Quaternion premultiplies are inverted vs three.js: three's
   `q.premultiply(p) ⇒ q = p * q` becomes Babylon's
   `p.multiplyToRef(q, q)`.
+- **Matrix operand order is inverted vs three.js**: three's
+  `A.multiply(B) = A*B` (B first, then A in column-vector sense)
+  becomes Babylon's `B.multiplyToRef(A, dst)` — Babylon uses
+  row-major / row-vector semantics where `A.multiplyToRef(B, dst)`
+  applies A first, then B. Audit every Matrix-Matrix multiply in
+  port code.
 - `Vector3.TransformNormalToRef` does NOT normalize like three's
   `transformDirection` — caller must normalize once.
 - Babylon's UMD bundle does NOT export `TmpVectors` or

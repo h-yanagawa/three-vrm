@@ -225,6 +225,15 @@ importers:
       '@babylonjs/loaders':
         specifier: ^8.45.3
         version: 8.56.2(@babylonjs/core@8.56.2)(babylonjs-gltf2interface@8.56.2)
+      '@pixiv/three-vrm-springbone':
+        specifier: workspace:*
+        version: link:../three-vrm-springbone
+      '@types/three':
+        specifier: ^0.180.0
+        version: 0.180.0(patch_hash=52dc1d3b9bfcd84c5bd9e09084d791897ef1036ea9c06dfc518d616d556beaf1)
+      three:
+        specifier: ^0.180.0
+        version: 0.180.0
 
   packages/three-vrm:
     dependencies:
