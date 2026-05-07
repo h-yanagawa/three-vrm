@@ -57,4 +57,45 @@ describe('loadVrmAsync (integration with NullEngine)', () => {
     expect(hips).toBeDefined();
     expect(hips).not.toBeNull();
   }, 30_000);
+
+  it('exposes an expressionManager with at least one preset', async () => {
+    const buf = readFixture();
+    const view = new Uint8Array(buf);
+    const vrm = await loadVrmAsync(env.scene, view, { pluginExtension: '.glb' });
+
+    expect(vrm.expressionManager).not.toBeNull();
+    const mgr = vrm.expressionManager!;
+    // Sample model defines at least the standard "happy" preset.
+    const happy = mgr.getExpression('happy');
+    expect(happy).not.toBeNull();
+    // Round-trip a weight write/read.
+    mgr.setValue('happy', 0.7);
+    expect(mgr.getValue('happy')).toBeCloseTo(0.7, 4);
+    mgr.update();
+  }, 30_000);
+
+  it('exposes a firstPerson with mesh annotations', async () => {
+    const buf = readFixture();
+    const view = new Uint8Array(buf);
+    const vrm = await loadVrmAsync(env.scene, view, { pluginExtension: '.glb' });
+
+    expect(vrm.firstPerson).not.toBeNull();
+    expect(vrm.firstPerson!.meshAnnotations.length).toBeGreaterThan(0);
+    // setup() should not throw and should be idempotent.
+    vrm.firstPerson!.setup();
+    vrm.firstPerson!.setup();
+  }, 30_000);
+
+  it('exposes a lookAt that runs without throwing', async () => {
+    const buf = readFixture();
+    const view = new Uint8Array(buf);
+    const vrm = await loadVrmAsync(env.scene, view, { pluginExtension: '.glb' });
+
+    expect(vrm.lookAt).not.toBeNull();
+    // yaw/pitch defaults at 0 — first update should be a no-op-like apply.
+    vrm.lookAt!.update(0);
+    vrm.lookAt!.yaw = 15;
+    vrm.lookAt!.pitch = -5;
+    vrm.lookAt!.update(0);
+  }, 30_000);
 });

@@ -5,6 +5,10 @@
 // The HTML must load Babylon's UMD scripts via <script> BEFORE this
 // module is evaluated. Then the import map points
 // `@babylonjs/core` and the relevant deep paths at this shim.
+//
+// Symbols Babylon does NOT expose on its UMD bundle (e.g. TmpVectors,
+// VertexBuffer) are intentionally absent here — code that needs them
+// must use string literals or its own scratch instances instead.
 
 const B = /** @type {any} */ (globalThis).BABYLON;
 if (!B) {

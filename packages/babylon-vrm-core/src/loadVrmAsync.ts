@@ -67,6 +67,9 @@ export async function loadVrmAsync(
       rootNode,
       meta: runtime?.meta ?? null,
       humanoid: runtime?.humanoid ?? null,
+      expressionManager: runtime?.expressionManager ?? null,
+      firstPerson: runtime?.firstPerson ?? null,
+      lookAt: runtime?.lookAt ?? null,
     });
   } finally {
     SceneLoader.OnPluginActivatedObservable.remove(pluginObserver);

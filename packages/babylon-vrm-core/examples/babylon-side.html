@@ -66,6 +66,7 @@
         Quaternion,
         Scene,
         StandardMaterial,
+        TransformNode,
         Vector3,
       } from '@babylonjs/core';
       import { loadVrmAsync } from '@h-yanagawa/babylon-vrm-core';
@@ -117,19 +118,30 @@
           `meshes:   ${vrm.meshes.length}`,
         ]);
 
-        // Mirror three-vrm's humanoid.html sample motion: sin-driven
-        // head and arm rotations, applied through the normalized rig.
+        // Drive a simple lookAt target so eyes track an orbiting point.
+        const lookAtTarget = new TransformNode('lookAtTarget', scene);
+        if (vrm.lookAt) vrm.lookAt.target = lookAtTarget;
+
+        // Mirror three-vrm's humanoid.html sample motion plus an
+        // expression sweep and a moving lookAt target.
         const startTime = performance.now();
         scene.onBeforeRenderObservable.add(() => {
           const t = (performance.now() - startTime) / 1000;
           const s = 0.25 * Math.PI * Math.sin(Math.PI * t);
 
-          const head = vrm.humanoid?.getNormalizedBoneNode('head');
-          if (head) head.rotationQuaternion = Quaternion.RotationYawPitchRoll(s, 0, 0);
+          // Humanoid arms / head sin sweep (M1 motion).
           const lua = vrm.humanoid?.getNormalizedBoneNode('leftUpperArm');
           if (lua) lua.rotationQuaternion = Quaternion.RotationYawPitchRoll(0, 0, s);
           const rua = vrm.humanoid?.getNormalizedBoneNode('rightUpperArm');
           if (rua) rua.rotationQuaternion = Quaternion.RotationYawPitchRoll(0, s, 0);
+
+          // M2: drive the "happy" expression with a slow sin so the
+          // bind machinery (morph targets / material colours) ticks.
+          vrm.expressionManager?.setValue('happy', 0.5 + 0.5 * Math.sin(0.7 * t));
+
+          // M2: orbit the lookAt target around the head height so the
+          // eyes follow it.
+          lookAtTarget.position.set(Math.sin(t) * 0.6, 1.4, 0.7 + Math.cos(t) * 0.3);
 
           vrm.update(engine.getDeltaTime() / 1000);
         });

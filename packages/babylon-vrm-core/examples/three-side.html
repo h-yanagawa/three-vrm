@@ -105,6 +105,10 @@
         camera.updateProjectionMatrix();
       });
 
+      const lookAtTarget = new THREE.Object3D();
+      lookAtTarget.name = 'lookAtTarget';
+      scene.add(lookAtTarget);
+
       const clock = new THREE.Clock();
       function animate() {
         requestAnimationFrame(animate);
@@ -112,12 +116,24 @@
         if (vrmCore) {
           const t = clock.elapsedTime;
           const s = 0.25 * Math.PI * Math.sin(Math.PI * t);
-          const head = vrmCore.humanoid.getNormalizedBoneNode('head');
+
+          // Humanoid arms sin sweep (head removed — it's now driven by lookAt).
           const lua = vrmCore.humanoid.getNormalizedBoneNode('leftUpperArm');
           const rua = vrmCore.humanoid.getNormalizedBoneNode('rightUpperArm');
-          if (head) head.rotation.y = s;
           if (lua) lua.rotation.z = s;
           if (rua) rua.rotation.x = s;
+
+          // Expression sweep (M2).
+          if (vrmCore.expressionManager) {
+            vrmCore.expressionManager.setValue('happy', 0.5 + 0.5 * Math.sin(0.7 * t));
+          }
+
+          // LookAt target orbit (M2).
+          if (vrmCore.lookAt) {
+            lookAtTarget.position.set(Math.sin(t) * 0.6, 1.4, 0.7 + Math.cos(t) * 0.3);
+            vrmCore.lookAt.target = lookAtTarget;
+          }
+
           vrmCore.update(dt);
         }
         renderer.render(scene, camera);

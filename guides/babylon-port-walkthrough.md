@@ -14,7 +14,7 @@ Target scope: `@h-yanagawa/` (placeholder). License: MIT (inherited).
 |----|------|--------|
 | M0 | Scaffold + abstractions + sanity tests | ✅ done |
 | M1 | `babylon-vrm-core` — loader plugin, humanoid, meta | ✅ done |
-| M2 | Expressions / LookAt / FirstPerson | pending |
+| M2 | Expressions / LookAt / FirstPerson | ✅ done |
 | M3 | `babylon-vrm-animation` | pending |
 | M4 | `babylon-vrm-node-constraint` | pending |
 | M5 | `babylon-vrm-springbone` | pending |
@@ -195,18 +195,108 @@ Lessons learned during the demo work:
   For visual parity set `fov = 30° vertical`, `fovMode = 0`,
   `alpha = π/2`, `beta = π/2`, `radius = 3`.
 
+## M2 — What Landed
+
+Three features, ported in parallel based on three Explore-agent specs
+(see Phase 1 of the multi-agent plan in M2-A/C/E):
+
+### Expressions (`src/expressions/`)
+
+- `VRMExpression`, `VRMExpressionManager` — engine-agnostic registry
+  with the override-multiplier algorithm (blink/lookAt/mouth) lifted
+  from three-vrm.
+- `VRMExpressionMorphTargetBind` — fans out a single glTF morph index
+  across every `AbstractMesh` returned by
+  `INode._primitiveBabylonMeshes`, so multi-primitive meshes still
+  blend correctly (plan Risk #2).
+- `VRMExpressionMaterialColorBind` — covers PBRMaterial `albedoColor`/
+  `emissiveColor`/`alpha` and StandardMaterial `diffuseColor`/
+  `emissiveColor`/`alpha`. MToon-only color slots (`shadeColor`,
+  `outlineColor`, etc.) silently no-op for now and will start writing
+  once M6 lands a Babylon MToonMaterial.
+- `VRMExpressionTextureTransformBind` — clones each animated texture
+  before mutating `uOffset/vOffset/uScale/vScale` so other materials
+  sharing the texture aren't disturbed.
+
+### FirstPerson (`src/firstPerson/`)
+
+- `VRMFirstPerson` exposes the `'firstPersonOnly' | 'thirdPersonOnly'
+  | 'auto' | 'both'` annotations. Camera visibility is implemented via
+  `AbstractMesh.layerMask` (the analogue of three.js' Object3D.layers
+  bitmask).
+- `auto` mode walks each candidate mesh's vertex skin indices/weights
+  to detect any influence from the head bone or its descendants. If
+  found, the mesh becomes third-person-only as a whole. Note: this is
+  the safe approximation; three-vrm's per-triangle headless rebuild
+  is deferred until a use-case forces it.
+- Babylon `VertexBuffer.MatricesIndicesKind` etc. aren't exposed on
+  the UMD bundle, so the implementation uses the underlying string
+  literals (`"matricesIndices"`, `"matricesWeights"`) directly.
+
+### LookAt (`src/lookAt/`)
+
+- `VRMLookAtRangeMap`, `VRMLookAtBoneApplier`,
+  `VRMLookAtExpressionApplier`, `VRMLookAt` mirror three-vrm
+  one-to-one. Pure quaternion math — the only Babylon-specific bit
+  is the YXZ Euler order, which `Quaternion.RotationYawPitchRoll`
+  already provides.
+- Bone applier writes to the **normalized** rig so
+  `VRMHumanoidRig.update()` propagates eye rotations through to the
+  raw bones — same trick as the M1 humanoid update.
+- Avoids `BABYLON.TmpVectors` (also missing on the UMD shim) by
+  keeping a module-local scratch `Vector3`.
+
+### Loader plumbing
+
+`VRMCoreLoaderExtension` now also builds an `expressionManager`,
+`firstPerson` and `lookAt` during `onReady()`. `VRMRuntime` and
+`BabylonVRM` were extended to surface them. `BabylonVRM.update(delta)`
+now ticks humanoid → lookAt → expression in that order.
+
+### Test & demo
+
+- Three new integration tests in
+  `src/tests/loadVrmAsync.integration.test.ts` confirm that loading
+  the fixture VRM produces a populated expression manager with the
+  `happy` preset, a non-empty firstPerson annotation set, and a
+  lookAt that runs without throwing.
+- `examples/babylon-side.html` and `examples/three-side.html` were
+  extended with an orbiting lookAt target and a slow-sin "happy"
+  expression sweep so `compare.html` shows both engines reaching the
+  same closed-eye smile.
+
+### Status
+
+```
+pnpm test          # 15 files, 106 tests (3 new) passing
+pnpm build         # babylon-vrm-core ESM ~26 KB / CJS ~27 KB
+```
+
+### Lessons learned
+
+- Babylon's `TmpVectors` and `VertexBuffer` are not exported on the
+  UMD bundle served by `cdn.babylonjs.com`. Anything in
+  `babylon-vrm-core` that imports them transparently breaks the
+  browser demos. Default to: do not depend on Babylon class statics or
+  internal scratch helpers — write our own.
+- The Babylon UMD shim approach (introduced in M1) keeps holding up
+  for the demos, but each new Babylon symbol used in `babylon-vrm-core`
+  must also be added to `examples/babylon-shim.js`. We avoid this
+  whenever possible by writing portable code instead.
+
 ## How to Continue
 
-Pick up at M2 in `packages/babylon-vrm-core/src/`:
+Pick up at M3 — `babylon-vrm-animation` (the `.vrma` clip loader).
+The work splits into:
 
-1. Port `VRMExpressionManager` and the three bind types
-   (`VRMExpressionMorphTargetBind`,
-   `VRMExpressionMaterialColorBind`,
-   `VRMExpressionTextureTransformBind`).  
-   **Watch out** for `MorphTargetManager` per-Mesh granularity:
-   a single glTF mesh with multiple primitives loads as multiple
-   Babylon Meshes, so binds must fan out across them.
-2. Port `VRMLookAt` (yaw/pitch math is engine-agnostic; the appliers
-   touch quaternions on bones).
-3. Port `VRMFirstPerson` (Object3D layers → Babylon
-   `AbstractMesh.layerMask`).
+1. Port `VRMAnimationLoaderPlugin` as a Babylon `IGLTFLoaderExtension`
+   keyed on `VRMC_vrm_animation`.
+2. Translate parsed humanoid + expression channels into a Babylon
+   `AnimationGroup` whose `targetedAnimations` write to the linked
+   `TransformNode.rotationQuaternion` / `position` and the
+   expression-weight holder objects.
+3. Implement `VrmLookAtQuaternionProxy` as a tiny class with a
+   `rotationQuaternion` setter that decomposes (YXZ) into yaw/pitch
+   and forwards to `vrm.lookAt`.
+4. Add a `retarget(otherVrm)` helper to clone the AnimationGroup with
+   targets resolved against a different VRM's humanoid.
