@@ -15,7 +15,7 @@ Target scope: `@h-yanagawa/` (placeholder). License: MIT (inherited).
 | M0 | Scaffold + abstractions + sanity tests | ✅ done |
 | M1 | `babylon-vrm-core` — loader plugin, humanoid, meta | ✅ done |
 | M2 | Expressions / LookAt / FirstPerson | ✅ done |
-| M3 | `babylon-vrm-animation` | pending |
+| M3 | `babylon-vrm-animation` | ✅ done |
 | M4 | `babylon-vrm-node-constraint` | pending |
 | M5 | `babylon-vrm-springbone` | pending |
 | M6 | `babylon-vrm-materials-mtoon` Phase A (ShaderMaterial) | pending |
@@ -284,19 +284,117 @@ pnpm build         # babylon-vrm-core ESM ~26 KB / CJS ~27 KB
   must also be added to `examples/babylon-shim.js`. We avoid this
   whenever possible by writing portable code instead.
 
+## M3 — What Landed
+
+New package `packages/babylon-vrm-animation/` (scope
+`@h-yanagawa/`). Adds `.vrma` (VRMC_vrm_animation) loading and
+playback through Babylon's `AnimationGroup`.
+
+### Engine-agnostic core
+
+- `VRMAnimation` (`src/VRMAnimation.ts`) — pure data class holding
+  parsed humanoid rotation/translation tracks, expression weight
+  tracks, and an optional lookAt quaternion track. Tracks are flat
+  `Float32Array`s.
+- `parseVrmAnimation(loader)` (`src/parseVrmAnimation.ts`) — reads
+  the parsed glTF JSON straight off `loader.gltf`, walks every
+  channel/sampler, decodes accessor data via Babylon's internal
+  `_loadFloatAccessorAsync`, and applies the world→local rotation
+  conversion three-vrm uses
+  (`a_local = parentWorld * a_world * boneWorldInverse`).
+  No Babylon-specific runtime types are embedded in the result, so
+  the output could be reused by other engines later.
+
+### Babylon glue
+
+- `createVRMAnimationGroup(vrmAnim, vrm, scene)`
+  (`src/createVRMAnimationGroup.ts`) — turns a `VRMAnimation` plus a
+  target `BabylonVRM` into a `BABYLON.AnimationGroup`:
+  - Humanoid rotation tracks → `Animation` of type
+    `ANIMATIONTYPE_QUATERNION` targeting
+    `normalizedBone.rotationQuaternion`.
+  - Hips translation track → `ANIMATIONTYPE_VECTOR3` on
+    `normalizedBone.position`.
+  - Expression tracks → per-name `{ value: 0 }` holders. A
+    `scene.onBeforeRenderObservable` callback drains these into
+    `vrm.expressionManager.setValue(name, holder.value)` each frame.
+    The callback is removed when the AnimationGroup is disposed
+    (we wrap `group.dispose` because Babylon's AnimationGroup has no
+    `onDisposeObservable`).
+  - LookAt track → bound to a `VrmLookAtQuaternionProxy` instance
+    (see below). `vrm.lookAt.autoUpdate` flips to `false` so the
+    track is the authoritative driver.
+- `VrmLookAtQuaternionProxy` (`src/VrmLookAtQuaternionProxy.ts`) —
+  plain JS class with a `rotationQuaternion` accessor whose setter
+  decomposes the incoming Quaternion as YXZ Euler and writes the
+  result to `vrmLookAt.yaw`/`.pitch`. Babylon's animation runtime
+  honours setter-based properties (verified by reading
+  `runtimeAnimation.js:289-358`), which is cleaner than three-vrm's
+  `_onChangeCallback` hack.
+
+### Loader extension + top-level API
+
+- `VRMAnimationLoaderExtension` is a Babylon `IGLTFLoaderExtension`
+  keyed on `VRMC_vrm_animation`. `onReady` triggers
+  `parseVrmAnimation` and resolves a `runtimePromise` so the
+  top-level helper can await it.
+- `loadVrmAnimationAsync(scene, source)` registers the extension,
+  uses the same `SceneLoader.OnPluginActivatedObservable` capture
+  pattern as `loadVrmAsync` to grab the extension instance, then
+  disposes the AssetContainer (`.vrma` files contribute no meshes).
+
+### Test & demo
+
+- `src/tests/loadVrmAnimationAsync.integration.test.ts` loads the
+  fixture `packages/three-vrm-animation/examples/models/test.vrma`
+  via `NullEngine` and asserts at least one humanoid rotation
+  track is present with a sane shape.
+- `examples/babylon-side.html` and `examples/three-side.html` now
+  load `test.vrma` and play it via `createVRMAnimationGroup` /
+  three's `AnimationMixer` respectively. `compare.html` shows both
+  avatars holding the same pose with `bones: 1, duration: 3.00s`.
+
+### Status
+
+```
+pnpm test          # 16 files, 107 tests passing (1 new for M3)
+pnpm build         # 10 packages built green
+```
+
+### Lessons learned
+
+- Babylon's `Animation.targetProperty` splits on `.` only — bracket
+  notation like `manager.targets[0].influence` is not understood.
+  For expression weights we therefore use a `{ value: number }`
+  per-expression holder and pump it into the manager from
+  `onBeforeRenderObservable`.
+- Babylon's animation runtime uses plain `target[path] = value`
+  assignment, so `Object.defineProperty`-style accessor setters
+  (used in `VrmLookAtQuaternionProxy`) work without ceremony. The
+  Quaternion instance reaching the setter is reused per frame, so
+  `copyFrom` it before storing.
+- Browser ESM imports cache by URL forever; once an import error
+  resolves a wrong module shape, the page won't pick up updates
+  even on reload. To bust caches in the demos we suffix shim URLs
+  with a `?v=mN` query in the import map. Bumping the suffix on
+  every shim change is uglier than it sounds, but it's the only
+  reliable option without server-side cache headers.
+
 ## How to Continue
 
-Pick up at M3 — `babylon-vrm-animation` (the `.vrma` clip loader).
-The work splits into:
+Pick up at M4 — `babylon-vrm-node-constraint` (VRMC_node_constraint:
+aim/rotation/roll bone constraints). Plan-recommended order:
 
-1. Port `VRMAnimationLoaderPlugin` as a Babylon `IGLTFLoaderExtension`
-   keyed on `VRMC_vrm_animation`.
-2. Translate parsed humanoid + expression channels into a Babylon
-   `AnimationGroup` whose `targetedAnimations` write to the linked
-   `TransformNode.rotationQuaternion` / `position` and the
-   expression-weight holder objects.
-3. Implement `VrmLookAtQuaternionProxy` as a tiny class with a
-   `rotationQuaternion` setter that decomposes (YXZ) into yaw/pitch
-   and forwards to `vrm.lookAt`.
-4. Add a `retarget(otherVrm)` helper to clone the AnimationGroup with
-   targets resolved against a different VRM's humanoid.
+1. Port `VRMAimConstraint` (rotates a destination bone so its chosen
+   axis points at a source's world position).
+2. Port `VRMRotationConstraint` (relays a source bone's delta
+   rotation onto a destination).
+3. Port `VRMRollConstraint` (extracts the single-axis roll component
+   of a source delta).
+4. `VRMNodeConstraintManager` with topological dependency sort.
+5. Loader extension keyed on `VRMC_node_constraint`.
+
+All math is engine-agnostic; the only Babylon-specific bits are
+quaternion-multiply ordering (`a.multiplyToRef(b, dst) ⇒ dst = a*b`,
+inverse of three's in-place `a.multiply(b) ⇒ a = a*b`) and the
+`Quaternion.SlerpToRef(a, b, t, ref)` API.

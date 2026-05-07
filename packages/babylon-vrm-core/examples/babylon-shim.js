@@ -18,6 +18,8 @@ if (!B) {
 }
 
 // Common Babylon types used by babylon-vrm-core and the demos.
+export const Animation = B.Animation;
+export const AnimationGroup = B.AnimationGroup;
 export const ArcRotateCamera = B.ArcRotateCamera;
 export const Color3 = B.Color3;
 export const Color4 = B.Color4;

@@ -44,12 +44,13 @@
     <script type="importmap">
       {
         "imports": {
-          "@babylonjs/core": "./babylon-shim.js",
-          "@babylonjs/loaders/glTF/2.0/glTFLoader": "./babylon-loaders-shim.js",
-          "@babylonjs/loaders/glTF/2.0/glTFLoaderInterfaces": "./babylon-loaders-shim.js",
-          "@babylonjs/loaders/glTF/2.0/glTFLoaderExtensionRegistry": "./babylon-loaders-shim.js",
-          "@babylonjs/loaders/glTF/glTFFileLoader": "./babylon-loaders-shim.js",
-          "@h-yanagawa/babylon-vrm-core": "../lib/babylon-vrm-core.module.js"
+          "@babylonjs/core": "./babylon-shim.js?v=m3",
+          "@babylonjs/loaders/glTF/2.0/glTFLoader": "./babylon-loaders-shim.js?v=m3",
+          "@babylonjs/loaders/glTF/2.0/glTFLoaderInterfaces": "./babylon-loaders-shim.js?v=m3",
+          "@babylonjs/loaders/glTF/2.0/glTFLoaderExtensionRegistry": "./babylon-loaders-shim.js?v=m3",
+          "@babylonjs/loaders/glTF/glTFFileLoader": "./babylon-loaders-shim.js?v=m3",
+          "@h-yanagawa/babylon-vrm-core": "../lib/babylon-vrm-core.module.js",
+          "@h-yanagawa/babylon-vrm-animation": "../../babylon-vrm-animation/lib/babylon-vrm-animation.module.js"
         }
       }
     </script>
@@ -70,6 +71,7 @@
         Vector3,
       } from '@babylonjs/core';
       import { loadVrmAsync } from '@h-yanagawa/babylon-vrm-core';
+      import { createVRMAnimationGroup, loadVrmAnimationAsync } from '@h-yanagawa/babylon-vrm-animation';
 
       const status = document.getElementById('status');
       const setStatus = (lines) =>
@@ -118,31 +120,24 @@
           `meshes:   ${vrm.meshes.length}`,
         ]);
 
-        // Drive a simple lookAt target so eyes track an orbiting point.
-        const lookAtTarget = new TransformNode('lookAtTarget', scene);
-        if (vrm.lookAt) vrm.lookAt.target = lookAtTarget;
+        // M3: load and play a .vrma animation clip onto the avatar.
+        const vrmAnims = await loadVrmAnimationAsync(
+          scene,
+          '../../three-vrm-animation/examples/models/test.vrma',
+        );
+        if (vrmAnims.length > 0) {
+          const handle = createVRMAnimationGroup(vrmAnims[0], vrm, scene, { name: 'vrma' });
+          handle.group.play(true);
+          setStatus([
+            'babylon-vrm + .vrma',
+            `meta:     ${vrm.meta?.metaVersion ?? 'none'}`,
+            `humanoid: ${vrm.humanoid ? 'ok' : 'none'}`,
+            `bones:    ${vrmAnims[0].humanoidTracks.rotation.size}`,
+            `duration: ${vrmAnims[0].duration.toFixed(2)}s`,
+          ]);
+        }
 
-        // Mirror three-vrm's humanoid.html sample motion plus an
-        // expression sweep and a moving lookAt target.
-        const startTime = performance.now();
         scene.onBeforeRenderObservable.add(() => {
-          const t = (performance.now() - startTime) / 1000;
-          const s = 0.25 * Math.PI * Math.sin(Math.PI * t);
-
-          // Humanoid arms / head sin sweep (M1 motion).
-          const lua = vrm.humanoid?.getNormalizedBoneNode('leftUpperArm');
-          if (lua) lua.rotationQuaternion = Quaternion.RotationYawPitchRoll(0, 0, s);
-          const rua = vrm.humanoid?.getNormalizedBoneNode('rightUpperArm');
-          if (rua) rua.rotationQuaternion = Quaternion.RotationYawPitchRoll(0, s, 0);
-
-          // M2: drive the "happy" expression with a slow sin so the
-          // bind machinery (morph targets / material colours) ticks.
-          vrm.expressionManager?.setValue('happy', 0.5 + 0.5 * Math.sin(0.7 * t));
-
-          // M2: orbit the lookAt target around the head height so the
-          // eyes follow it.
-          lookAtTarget.position.set(Math.sin(t) * 0.6, 1.4, 0.7 + Math.cos(t) * 0.3);
-
           vrm.update(engine.getDeltaTime() / 1000);
         });
       } catch (err) {

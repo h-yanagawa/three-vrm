@@ -83,6 +83,22 @@ importers:
         specifier: ^4.1.2
         version: 4.1.2(@types/node@24.12.2)(vite@7.3.0(@types/node@24.12.2)(yaml@2.8.3))
 
+  packages/babylon-vrm-animation:
+    dependencies:
+      '@h-yanagawa/babylon-vrm-core':
+        specifier: workspace:*
+        version: link:../babylon-vrm-core
+      '@pixiv/types-vrmc-vrm-animation-1.0':
+        specifier: workspace:*
+        version: link:../types-vrmc-vrm-animation-1.0
+    devDependencies:
+      '@babylonjs/core':
+        specifier: ^8.45.3
+        version: 8.56.2
+      '@babylonjs/loaders':
+        specifier: ^8.45.3
+        version: 8.56.2(@babylonjs/core@8.56.2)(babylonjs-gltf2interface@8.56.2)
+
   packages/babylon-vrm-core:
     dependencies:
       '@pixiv/types-vrm-0.0':

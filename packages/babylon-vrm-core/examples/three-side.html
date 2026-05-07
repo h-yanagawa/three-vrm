@@ -39,7 +39,8 @@
         "imports": {
           "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
           "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
-          "@pixiv/three-vrm-core": "../../three-vrm-core/lib/three-vrm-core.module.js"
+          "@pixiv/three-vrm-core": "../../three-vrm-core/lib/three-vrm-core.module.js",
+          "@pixiv/three-vrm-animation": "../../three-vrm-animation/lib/three-vrm-animation.module.js"
         }
       }
     </script>
@@ -53,6 +54,7 @@
       import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
       import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
       import { VRMCoreLoaderPlugin } from '@pixiv/three-vrm-core';
+      import { VRMAnimationLoaderPlugin, createVRMAnimationClip } from '@pixiv/three-vrm-animation';
 
       const status = document.getElementById('status');
       const setStatus = (lines) =>
@@ -83,16 +85,31 @@
       loader.register((parser) => new VRMCoreLoaderPlugin(parser, { autoUpdateHumanBones: true }));
 
       let vrmCore = null;
+      let mixer = null;
 
       try {
         setStatus('loading VRM…');
         const gltf = await loader.loadAsync('../../three-vrm-animation/examples/models/VRM1_Constraint_Twist_Sample.vrm');
         scene.add(gltf.scene);
         vrmCore = gltf.userData.vrmCore;
+
+        // M3: load and play a .vrma clip on the loaded VRM.
+        const animLoader = new GLTFLoader();
+        animLoader.register((parser) => new VRMAnimationLoaderPlugin(parser));
+        const animGltf = await animLoader.loadAsync('../../three-vrm-animation/examples/models/test.vrma');
+        const vrmAnim = animGltf.userData.vrmAnimations?.[0];
+        if (vrmAnim) {
+          const clip = createVRMAnimationClip(vrmAnim, vrmCore);
+          mixer = new THREE.AnimationMixer(vrmCore.scene ?? gltf.scene);
+          mixer.clipAction(clip).play();
+        }
+
         setStatus([
-          'three-vrm',
+          'three-vrm + .vrma',
           `meta:     ${vrmCore.meta?.metaVersion ?? 'none'}`,
           `humanoid: ${vrmCore.humanoid ? 'ok' : 'none'}`,
+          `bones:    ${vrmAnim?.humanoidTracks.rotation.size ?? 0}`,
+          `duration: ${vrmAnim?.duration?.toFixed(2) ?? '?'}s`,
         ]);
       } catch (err) {
         setStatus('error: ' + (err?.message ?? err));
@@ -105,37 +122,12 @@
         camera.updateProjectionMatrix();
       });
 
-      const lookAtTarget = new THREE.Object3D();
-      lookAtTarget.name = 'lookAtTarget';
-      scene.add(lookAtTarget);
-
       const clock = new THREE.Clock();
       function animate() {
         requestAnimationFrame(animate);
         const dt = clock.getDelta();
-        if (vrmCore) {
-          const t = clock.elapsedTime;
-          const s = 0.25 * Math.PI * Math.sin(Math.PI * t);
-
-          // Humanoid arms sin sweep (head removed — it's now driven by lookAt).
-          const lua = vrmCore.humanoid.getNormalizedBoneNode('leftUpperArm');
-          const rua = vrmCore.humanoid.getNormalizedBoneNode('rightUpperArm');
-          if (lua) lua.rotation.z = s;
-          if (rua) rua.rotation.x = s;
-
-          // Expression sweep (M2).
-          if (vrmCore.expressionManager) {
-            vrmCore.expressionManager.setValue('happy', 0.5 + 0.5 * Math.sin(0.7 * t));
-          }
-
-          // LookAt target orbit (M2).
-          if (vrmCore.lookAt) {
-            lookAtTarget.position.set(Math.sin(t) * 0.6, 1.4, 0.7 + Math.cos(t) * 0.3);
-            vrmCore.lookAt.target = lookAtTarget;
-          }
-
-          vrmCore.update(dt);
-        }
+        if (mixer) mixer.update(dt);
+        if (vrmCore) vrmCore.update(dt);
         renderer.render(scene, camera);
       }
       animate();
