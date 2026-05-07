@@ -19,8 +19,8 @@ Target scope: `@h-yanagawa/` (placeholder). License: MIT (inherited).
 | M4 | `babylon-vrm-node-constraint` | ✅ done |
 | M5 | `babylon-vrm-springbone` | ⚠️ partial (load + manager built; Verlet numerics WIP) |
 | M6 | `babylon-vrm-materials-mtoon` Phase A (ShaderMaterial) | ⚠️ partial (PBR fallback; toon shader WIP) |
-| M7 | `babylon-vrm-materials-v0compat` | pending |
-| M8 | `babylon-vrm` umbrella + integration | pending |
+| M7 | `babylon-vrm-materials-v0compat` + hdr-emissive | ✅ done |
+| M8 | `babylon-vrm` umbrella + integration | ✅ done |
 | M9 | Remove `three-vrm-*` packages | pending |
 | M10 | MToon Phase B (NodeMaterial / WebGPU) | pending |
 
@@ -619,17 +619,78 @@ Still TODO:
 The GLSL port is sizeable (≈800 LOC frag) and was descoped from
 this commit to keep the wider port moving.
 
+## M7 — What Landed
+
+Two compat / interop packages:
+
+### `@h-yanagawa/babylon-vrm-materials-v0compat`
+
+`VRMMaterialsV0CompatLoaderExtension` rewrites VRM 0.x
+`materialProperties` blocks into VRMC_materials_mtoon 1.0 shape on
+Babylon's `onLoading` hook (mirrors three-vrm's `beforeRoot` body
+almost line-for-line; only the host lifecycle differs). It runs
+with `order = -100` so the MToon and HDR-emissive extensions
+afterwards see V1 input only.
+
+Two notable specifics:
+
+- The constructor patches `extensionsUsed` to add
+  `KHR_texture_transform` immediately. Three-vrm does the same — it
+  has to happen before any other extension reads `extensionsUsed`.
+- Registered with `isGLTFExtension = false` so Babylon instantiates
+  the extension on every load (VRM 0.x doesn't declare an opt-in
+  extension); the rewrite no-ops cleanly when `extensions.VRM` is
+  absent.
+
+### `@h-yanagawa/babylon-vrm-materials-hdr-emissive-multiplier`
+
+`VRMC_materials_hdr_emissiveMultiplier` is archived in the spec; the
+modern way is `KHR_materials_emissive_strength`. The extension
+detects the legacy field on each material and rewrites it into the
+modern key on `onLoading`, then lets Babylon's standard PBR loader
+do the rest. A single deprecation warning is emitted per load.
+
+## M8 — What Landed
+
+`@h-yanagawa/babylon-vrm` umbrella package:
+
+- Re-exports every type and helper from the seven sibling packages
+  so consumers can `import { loadVrmAsync, BabylonVRM, MToonMaterial,
+  VRMSpringBoneManager, ... } from '@h-yanagawa/babylon-vrm'`.
+- `registerAllVRMLoaderExtensions()` registers every loader
+  extension (in the order the spec needs: V0 compat first →
+  HDR-emissive → core → animation → node-constraint → springbone →
+  MToon).
+- Integration test
+  (`src/tests/umbrella.integration.test.ts`) loads the fixture VRM
+  with a single `registerAllVRMLoaderExtensions()` + `loadVrmAsync`
+  combo and asserts every subsystem is populated (`meta`,
+  `humanoid`, `expressionManager`, `lookAt`, `firstPerson`).
+
+### Status
+
+```
+pnpm test          # 21 files, 114 tests passing
+pnpm build         # 16 packages built green
+```
+
 ## How to Continue
 
-We're at a natural breakpoint:
+The M0..M8 spine is complete. Two open partials remain:
 
-- **M5-bug** (springbone Verlet numerics) and **M6.1** (real toon
-  shader) are now the two open partials. Pick whichever
-  produces the bigger visible-in-demo win — probably M5 first so
-  the avatar's hair stops floating when we re-enable it, then
-  M6.1 so MToon's chiselled silhouette returns.
-- **M7** (`babylon-vrm-materials-v0compat`) and **M8** (umbrella
-  package) are still ahead in the plan.
+- **M5-bug** — VRMSpringBoneJoint Verlet drift vs three-vrm
+  reference. Captured at length in
+  `guides/babylon-port-known-issues.md`. The compare demo loads the
+  manager but skips per-frame `update()` until this lands.
+- **M6.1** — replace `MToonMaterial`'s `PBRMaterial` base with a
+  custom `ShaderMaterial` running ported MToon GLSL, plus the
+  outline twin-mesh pass and per-frame UV-transform mat3 uniforms.
+  Phase A.0 keeps the avatar visible in the meantime by routing
+  every MToon material through PBR.
+
+Beyond that, **M9** (delete `three-vrm-*` packages once the
+remaining gaps close) and **M10** (NodeMaterial-based MToon for
+WebGPU parity) are still on the plan but explicitly post-MVP.
 
 The recurring gotchas across all remaining milestones:
 
