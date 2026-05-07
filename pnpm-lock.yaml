@@ -115,6 +115,22 @@ importers:
         specifier: ^8.45.3
         version: 8.56.2(@babylonjs/core@8.56.2)(babylonjs-gltf2interface@8.56.2)
 
+  packages/babylon-vrm-materials-mtoon:
+    dependencies:
+      '@h-yanagawa/babylon-vrm-core':
+        specifier: workspace:*
+        version: link:../babylon-vrm-core
+      '@pixiv/types-vrmc-materials-mtoon-1.0':
+        specifier: workspace:*
+        version: link:../types-vrmc-materials-mtoon-1.0
+    devDependencies:
+      '@babylonjs/core':
+        specifier: ^8.45.3
+        version: 8.56.2
+      '@babylonjs/loaders':
+        specifier: ^8.45.3
+        version: 8.56.2(@babylonjs/core@8.56.2)(babylonjs-gltf2interface@8.56.2)
+
   packages/babylon-vrm-node-constraint:
     dependencies:
       '@h-yanagawa/babylon-vrm-core':

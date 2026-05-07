@@ -18,7 +18,7 @@ Target scope: `@h-yanagawa/` (placeholder). License: MIT (inherited).
 | M3 | `babylon-vrm-animation` | ✅ done |
 | M4 | `babylon-vrm-node-constraint` | ✅ done |
 | M5 | `babylon-vrm-springbone` | ⚠️ partial (load + manager built; Verlet numerics WIP) |
-| M6 | `babylon-vrm-materials-mtoon` Phase A (ShaderMaterial) | pending |
+| M6 | `babylon-vrm-materials-mtoon` Phase A (ShaderMaterial) | ⚠️ partial (PBR fallback; toon shader WIP) |
 | M7 | `babylon-vrm-materials-v0compat` | pending |
 | M8 | `babylon-vrm` umbrella + integration | pending |
 | M9 | Remove `three-vrm-*` packages | pending |
@@ -545,10 +545,104 @@ each tail/quaternion. Until that lands, the manager exists but is
 opt-in (call `manager.update(dt)` yourself if you want to
 experiment).
 
+## M6 — What Landed (Phase A.0, partial)
+
+New package `packages/babylon-vrm-materials-mtoon/` (scope
+`@h-yanagawa/`). The ambitious "ShaderMaterial-first" plan has been
+split into two halves; this commit lands the first half:
+
+### A.0 — PBR fallback + load path (now)
+
+- `MToonMaterial` extends Babylon's `PBRMaterial`. All ~30
+  MToon-specific properties (`shadeColorFactor`, `matcapFactor`,
+  `parametricRimColorFactor`, `outlineWidthMode`, `outlineWidthFactor`,
+  `outlineColorFactor`, the full UV-animation set) are exposed as
+  plain instance fields with the same names three-vrm uses. The
+  surface still renders with vanilla PBR, but the data round-trips
+  cleanly so expression binds, the future HDR-emissive multiplier
+  package, and external consumers can already drive the right
+  fields.
+- `MToonMaterialLoaderExtension` implements `_loadMaterialAsync`:
+  for every glTF material whose extension list mentions
+  `VRMC_materials_mtoon` it constructs an `MToonMaterial`, lets
+  Babylon's default loader populate the standard PBR fields, then
+  overlays the MToon JSON on top. `mtoonDebugMode` carries the
+  schema's debug-mode value (renamed because Babylon's
+  `PBRMaterial` already owns a numeric `debugMode`).
+- `installMToonMaterials.ts` exposes
+  `beforeLoadVrmCaptureMToonMaterials()` for parity with the M4/M5
+  capture helpers.
+- Property names for `color`, `emissive`, `shadeColorFactor`,
+  `matcapFactor`, `parametricRimColorFactor`, `outlineColorFactor`
+  match three-vrm exactly so `VRMExpressionMaterialColorBind`
+  unlocked-but-no-op'd in M2 will start writing real values once
+  expression-bind logic is updated to recognise MToon (a small
+  tweak to `babylon-vrm-core/src/expressions/...`).
+
+### Status
+
+```
+pnpm test          # 20 files, 113 tests passing (2 new for M6.0)
+pnpm build         # 13 packages built green
+```
+
+Integration test verifies that
+`VRM1_Constraint_Twist_Sample.vrm` produces `MToonMaterial`
+instances (not vanilla PBR), that the `shadingToonyFactor` /
+`outlineWidthMode` fields populate from the schema, and that
+`update(delta)` advances the UV-animation offsets.
+
+### A.1 (deferred) — actual toon shader
+
+Still TODO:
+
+1. Port `mtoon.vert/frag` GLSL with Babylon's shader chunks
+   (`#include<lightFragmentDeclaration>`, `lightFragment`,
+   `bumpFragment`, `clipPlaneFragment`, `fogFragment`,
+   `morphTargetsVertex`, `bonesVertex`). The chunk list and
+   include-order template from Babylon's `default.fragment.fx` is
+   captured in our research notes for this milestone.
+2. Replace `MToonMaterial`'s `PBRMaterial` base with a
+   `ShaderMaterial` running the ported GLSL. Defines
+   (`OUTLINE`, `OUTLINE_WIDTH_SCREEN`, `USE_SHADEMULTIPLYTEXTURE`,
+   `USE_MATCAPTEXTURE`, etc.) flip via `material.setDefine(name,
+   bool)` which triggers an Effect recompile.
+3. Outline pass via `mesh.clone(name, null, true, false)` (shares
+   `Geometry`) + a back-face cloned material. Babylon's built-in
+   `mesh.renderOutline` doesn't support MToon's
+   `screenCoordinates` width mode, so we have to do it by hand.
+4. Per-frame UV-transform matrices. Each MToon texture needs a
+   `mat3` uniform — Babylon's `ShaderMaterial` doesn't auto-bind
+   `Texture.getTextureMatrix()`, so the loader extension drains the
+   list in `scene.onBeforeRenderObservable`.
+
+The GLSL port is sizeable (≈800 LOC frag) and was descoped from
+this commit to keep the wider port moving.
+
 ## How to Continue
 
-Pick up at **M5-bug** to settle the Verlet numerics, then move to
-**M6** — `babylon-vrm-materials-mtoon` (Phase A: ShaderMaterial
-port). The Babylon scene must be right-handed (loadVrmAsync now
-defaults this), and quaternion-premultiply ordering is inverted vs
-three.js — both gotchas carry over to M6's NodeMaterial port too.
+We're at a natural breakpoint:
+
+- **M5-bug** (springbone Verlet numerics) and **M6.1** (real toon
+  shader) are now the two open partials. Pick whichever
+  produces the bigger visible-in-demo win — probably M5 first so
+  the avatar's hair stops floating when we re-enable it, then
+  M6.1 so MToon's chiselled silhouette returns.
+- **M7** (`babylon-vrm-materials-v0compat`) and **M8** (umbrella
+  package) are still ahead in the plan.
+
+The recurring gotchas across all remaining milestones:
+
+- Babylon scene must be right-handed (loadVrmAsync now defaults
+  this).
+- Quaternion premultiplies are inverted vs three.js: three's
+  `q.premultiply(p) ⇒ q = p * q` becomes Babylon's
+  `p.multiplyToRef(q, q)`.
+- `Vector3.TransformNormalToRef` does NOT normalize like three's
+  `transformDirection` — caller must normalize once.
+- Babylon's UMD bundle does NOT export `TmpVectors` or
+  `VertexBuffer`; if our packages need them, do not use them
+  globally — keep module-local scratches and string-literal kind
+  names.
+- Browser ESM modules cache by URL forever; suffix import-map
+  paths with `?v=mN` to bust the cache when shims change.
