@@ -392,6 +392,30 @@
       // the module per query.
       globalThis.__three = { scene, camera, renderer, get vrm() { return currentVrm; } };
 
+      // Spring-bone probe (three side). Returns one entry per joint
+      // with the bone name + current world position. Used together
+      // with the babylon probe for side-by-side joint diff.
+      globalThis.__probeSpringBonesThree = (filter) => {
+        const v = globalThis.__three?.vrm;
+        const mgr = v?.springBoneManager;
+        if (mgr == null) return { error: 'no springBoneManager' };
+        const joints = [];
+        const tmp = new THREE.Vector3();
+        for (const j of mgr.joints) {
+          const name = j.bone?.name ?? '<unnamed>';
+          if (filter && !name.includes(filter)) continue;
+          j.bone.updateWorldMatrix(true, false);
+          tmp.setFromMatrixPosition(j.bone.matrixWorld);
+          joints.push({
+            name,
+            parent: j.bone.parent?.name ?? null,
+            world: [+tmp.x.toFixed(4), +tmp.y.toFixed(4), +tmp.z.toFixed(4)],
+          });
+        }
+        joints.sort((a, b) => a.name.localeCompare(b.name));
+        return { count: joints.length, joints };
+      };
+
       const clock = new THREE.Clock();
       function animate() {
         requestAnimationFrame(animate);
@@ -631,6 +655,27 @@
 
         // Expose handles for devtools / Playwright debugging.
         globalThis.__demo = { engine, scene, vrm, nodeConstraintManager, springBoneManager };
+
+        // Spring-bone probe (babylon side). Mirrors
+        // __probeSpringBonesThree. Returns the bone-tree joint list
+        // with their current world positions.
+        globalThis.__probeSpringBonesBabylon = (filter) => {
+          if (springBoneManager == null) return { error: 'no springBoneManager' };
+          const joints = [];
+          for (const j of springBoneManager.joints) {
+            const name = j.bone?.name ?? '<unnamed>';
+            if (filter && !name.includes(filter)) continue;
+            j.bone.computeWorldMatrix(true);
+            const p = j.bone.getAbsolutePosition();
+            joints.push({
+              name,
+              parent: j.bone.parent?.name ?? null,
+              world: [+p.x.toFixed(4), +p.y.toFixed(4), +p.z.toFixed(4)],
+            });
+          }
+          joints.sort((a, b) => a.name.localeCompare(b.name));
+          return { count: joints.length, joints };
+        };
 
         scene.onBeforeRenderObservable.add(() => {
           const dt = engine.getDeltaTime() / 1000;

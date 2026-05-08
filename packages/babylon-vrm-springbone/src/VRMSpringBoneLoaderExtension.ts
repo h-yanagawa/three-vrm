@@ -12,6 +12,7 @@ import { VRMSpringBoneColliderShapePlane } from './colliders/VRMSpringBoneCollid
 import { VRMSpringBoneColliderShapeSphere } from './colliders/VRMSpringBoneColliderShapeSphere';
 import type { VRMSpringBoneColliderShape } from './colliders/VRMSpringBoneColliderShape';
 import { VRMSpringBoneJoint } from './VRMSpringBoneJoint';
+import type { VRMSpringBoneJointSettings } from './VRMSpringBoneJointSettings';
 import { VRMSpringBoneManager } from './VRMSpringBoneManager';
 
 const NAME = 'VRMC_springBone';
@@ -84,16 +85,21 @@ export class VRMSpringBoneLoaderExtension implements IGLTFLoaderExtension, IDisp
         const tailNode = this._resolveNode(tail.node);
         if (headNode == null) continue;
 
-        const settings = {
-          hitRadius: head.hitRadius,
-          stiffness: head.stiffness,
-          gravityPower: head.gravityPower,
-          dragForce: head.dragForce,
-          gravityDir:
-            head.gravityDir != null
-              ? new Vector3(head.gravityDir[0], head.gravityDir[1], head.gravityDir[2])
-              : new Vector3(0, -1, 0),
-        };
+        // VRMC_springBone makes every joint setting optional. Pass
+        // along only the keys that are actually present so the
+        // `defaultVRMSpringBoneJointSettings()` baseline supplies the
+        // rest. A bare `gravityPower: undefined` would otherwise
+        // overwrite the default 0 and turn `gravityPower * delta`
+        // into NaN, which the Verlet step's NaN guard then quietly
+        // freezes the joint on.
+        const settings: Partial<VRMSpringBoneJointSettings> = {};
+        if (head.hitRadius != null) settings.hitRadius = head.hitRadius;
+        if (head.stiffness != null) settings.stiffness = head.stiffness;
+        if (head.gravityPower != null) settings.gravityPower = head.gravityPower;
+        if (head.dragForce != null) settings.dragForce = head.dragForce;
+        if (head.gravityDir != null) {
+          settings.gravityDir = new Vector3(head.gravityDir[0], head.gravityDir[1], head.gravityDir[2]);
+        }
 
         const joint = new VRMSpringBoneJoint(headNode, tailNode, settings, groupRefs);
         joint.center = center;

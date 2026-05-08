@@ -1164,3 +1164,55 @@ chased in a future pass if needed.
   `DEBUG_UNLIT` to sample base color texture + gamma encode.
 - `packages/babylon-vrm-core/examples/compare.html` — `?unlit=1` on
   the three side swaps in MeshBasicMaterial.
+
+## M5.1 — Spring-bone joint settings undefined-vs-default fix
+
+Some hair joints visibly didn't move during the dance animation
+on the babylon side. To diagnose, two probe helpers were added to
+`compare.html`:
+
+- `globalThis.__probeSpringBonesThree(filter)`
+- `globalThis.__probeSpringBonesBabylon(filter)`
+
+Both walk `vrm.springBoneManager.joints` and return
+`{ name, parent, world }` per joint, sorted by name. A simple
+playwright loop snapshots both sides at t and t+1s and reports the
+per-joint Δworld magnitude. That immediately surfaced four hair
+joints whose babylon Δ was a fraction of three's:
+
+```
+J_Sec_Hair3_11   three Δ=0.203  babylon Δ=0.092
+J_Sec_Hair3_12   three Δ=0.226  babylon Δ=0.067
+J_Sec_Hair4_11   three Δ=0.344  babylon Δ=0.135
+J_Sec_Hair4_12   three Δ=0.355  babylon Δ=0.070
+```
+
+A second probe inspecting their `settings` fields revealed
+`gravityPower: undefined` (other joints had `0.1`). Tracing into
+`VRMSpringBoneJoint.update`:
+
+```glsl
+_v3B.copyFrom(this.settings.gravityDir).scaleInPlace(this.settings.gravityPower * delta);
+```
+
+`undefined * delta = NaN`, scaled into `_v3B`, propagated to
+`_nextTail`. The post-Verlet NaN guard added in M5-bug-2 then early-
+returns from the update — quietly freezing those four joints in
+place every frame.
+
+Root cause was in `VRMSpringBoneLoaderExtension`: it copied each
+`VRMC_springBone` joint setting key-by-key without checking for
+`undefined`, so optional spec fields that the source VRM omitted
+overwrote the `defaultVRMSpringBoneJointSettings()` baseline with
+`undefined`. Fix: only assign keys that are non-null on the source.
+
+After the fix the same probe shows all four joints moving in the
+~0.1–0.2 m/s range, matching three's order of magnitude.
+
+### Files touched
+
+- `packages/babylon-vrm-springbone/src/VRMSpringBoneLoaderExtension.ts`
+  — only assign present keys onto the joint settings object so the
+  defaults survive.
+- `packages/babylon-vrm-core/examples/compare.html` —
+  `__probeSpringBonesThree` / `__probeSpringBonesBabylon` helpers.
