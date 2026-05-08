@@ -15,8 +15,8 @@
       }
       .grid {
         display: grid;
-        grid-template-columns: 1fr 1fr;
-        grid-template-rows: 28px 32px 1fr;
+        grid-template-columns: 220px 1fr 1fr;
+        grid-template-rows: 28px 1fr;
         height: 100vh;
         gap: 1px;
         background: #444;
@@ -26,24 +26,47 @@
         padding: 6px 12px;
         font-weight: 600;
       }
-      .toolbar {
+      .sidebar {
         background: #1a1a1a;
-        padding: 6px 12px;
-        display: flex;
-        gap: 14px;
-        align-items: center;
-        grid-column: 1 / span 2;
-        font: 12px/1.2 system-ui, sans-serif;
+        padding: 10px 12px;
+        grid-row: 1 / span 2;
+        font: 12px/1.4 system-ui, sans-serif;
         color: #ddd;
-        flex-wrap: wrap;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
       }
-      .toolbar label {
+      .sidebar h2 {
+        margin: 0 0 4px;
+        font: 600 11px/1.2 system-ui, sans-serif;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: #999;
+      }
+      .sidebar select {
+        width: 100%;
+        background: #2a2a2a;
+        color: #eee;
+        border: 1px solid #444;
+        border-radius: 3px;
+        padding: 4px 6px;
+        font: 12px system-ui, sans-serif;
+      }
+      .sidebar label {
         cursor: pointer;
         user-select: none;
+        display: block;
+        padding: 2px 0;
       }
-      .toolbar input {
-        margin-right: 4px;
+      .sidebar input {
+        margin-right: 6px;
         vertical-align: middle;
+      }
+      .sidebar .group {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
       }
       .pane {
         position: relative;
@@ -73,24 +96,43 @@
   </head>
   <body>
     <div class="grid">
+      <aside class="sidebar">
+        <div class="group">
+          <h2>VRM</h2>
+          <select id="vrmSelect">
+            <option value="/models/VRM1_Constraint_Twist_Sample.vrm">Twist sample (VRM 1.0)</option>
+            <option value="/spec-samples/Seed-san/vrm/Seed-san.vrm">Seed-san</option>
+            <option value="/spec-samples/VRMC_materials_mtoon_UV_Animation_Test/vrm/VRMC_materials_mtoon_UV_Animation_Test.vrm">UV anim test</option>
+            <option value="/spec-samples/VRMC_vrm_expressions_isBinary_Overrides/vrm/VRMC_vrm_expressions_isBinary_Overrides.vrm">Expressions (overrides)</option>
+            <option value="/spec-samples/VRMC_vrm_expressions_isBinary_Overridden/vrm/VRMC_vrm_expressions_isBinary_Overridden.vrm">Expressions (overridden)</option>
+          </select>
+        </div>
+        <div class="group">
+          <h2>General</h2>
+          <label><input type="checkbox" id="wireframe" />wireframe</label>
+          <label><input type="checkbox" id="cull" />no cull</label>
+          <label><input type="checkbox" id="noAnim" />no anim</label>
+          <label><input type="checkbox" id="noSkin" />no skin</label>
+          <label><input type="checkbox" id="showBones" />show bones</label>
+          <label><input type="checkbox" id="colorByBone" />color by bone</label>
+        </div>
+        <div class="group">
+          <h2>Material debug</h2>
+          <label><input type="checkbox" id="unlit" />unlit</label>
+          <label><input type="checkbox" id="dbgNormal" />dbg normal</label>
+          <label><input type="checkbox" id="dbgShade" />dbg lit/shade</label>
+        </div>
+        <div class="group">
+          <h2>Babylon-only</h2>
+          <label><input type="checkbox" id="noBoneTexture" />no bone texture</label>
+          <label><input type="checkbox" id="noConstraint" />no constraint</label>
+          <label><input type="checkbox" id="negateNormal" />negate normal</label>
+          <label><input type="checkbox" id="hideOutline" />hide outline</label>
+          <label><input type="checkbox" id="solidOutline" />solid outline (debug)</label>
+        </div>
+      </aside>
       <div class="header">three.js + @pixiv/three-vrm</div>
       <div class="header">Babylon.js + @h-yanagawa/babylon-vrm</div>
-      <div class="toolbar">
-        <label><input type="checkbox" id="wireframe" />wireframe</label>
-        <label><input type="checkbox" id="cull" />no cull</label>
-        <label><input type="checkbox" id="noAnim" />no anim</label>
-        <label><input type="checkbox" id="noSkin" />no skin</label>
-        <label><input type="checkbox" id="showBones" />show bones</label>
-        <label><input type="checkbox" id="colorByBone" />color by bone</label>
-        <label><input type="checkbox" id="noBoneTexture" />no bone texture (babylon)</label>
-        <label><input type="checkbox" id="noConstraint" />no constraint (babylon)</label>
-        <label><input type="checkbox" id="unlit" />unlit</label>
-        <label><input type="checkbox" id="dbgNormal" />dbg normal</label>
-        <label><input type="checkbox" id="dbgShade" />dbg lit/shade (babylon)</label>
-        <label><input type="checkbox" id="negateNormal" />negate normal (babylon)</label>
-        <label><input type="checkbox" id="hideOutline" />hide outline (babylon)</label>
-        <label><input type="checkbox" id="solidOutline" />solid outline (babylon, debug)</label>
-      </div>
       <div class="pane">
         <canvas id="threeCanvas"></canvas>
         <div id="threeStatus" class="status">three: loading…</div>
@@ -122,20 +164,35 @@
         { id: 'solidOutline', param: 'solidOutline', whenOn: '1' },
       ];
       const initial = new URLSearchParams(location.search);
+      const rebuildUrl = () => {
+        const out = new URLSearchParams();
+        for (const ff of flags) {
+          if (document.getElementById(ff.id).checked) out.set(ff.param, ff.whenOn);
+        }
+        const sel = document.getElementById('vrmSelect');
+        if (sel?.value) out.set('vrm', sel.value);
+        location.search = out.toString();
+      };
       for (const f of flags) {
         const cb = document.getElementById(f.id);
         cb.checked = initial.get(f.param) === f.whenOn;
-        cb.addEventListener('change', () => {
-          // Toggling a flag rebuilds the URL and reloads the page —
-          // simpler than tearing both engines down in place. The
-          // iframe-era loop did the same thing.
-          const out = new URLSearchParams();
-          for (const ff of flags) {
-            if (document.getElementById(ff.id).checked) out.set(ff.param, ff.whenOn);
-          }
-          location.search = out.toString();
-        });
+        cb.addEventListener('change', rebuildUrl);
       }
+      // VRM dropdown: pre-select from URL, swap by reload on change.
+      const vrmSelectEl = document.getElementById('vrmSelect');
+      const vrmFromUrl = initial.get('vrm');
+      if (vrmFromUrl != null) {
+        // Add the option if it's not already in the list (e.g. an
+        // arbitrary URL pasted in by hand).
+        if (![...vrmSelectEl.options].some((o) => o.value === vrmFromUrl)) {
+          const opt = document.createElement('option');
+          opt.value = vrmFromUrl;
+          opt.textContent = `(custom) ${vrmFromUrl}`;
+          vrmSelectEl.appendChild(opt);
+        }
+        vrmSelectEl.value = vrmFromUrl;
+      }
+      vrmSelectEl.addEventListener('change', rebuildUrl);
       // Expose a tiny helper so the side scripts can read flags
       // without having to URLSearchParams-parse on their own.
       const params = new URLSearchParams(location.search);
@@ -154,6 +211,7 @@
         negateNormal: params.get('negateNormal') === '1',
         hideOutline: params.get('hideOutline') === '1',
         solidOutline: params.get('solidOutline') === '1',
+        vrmUrl: params.get('vrm') ?? '/models/VRM1_Constraint_Twist_Sample.vrm',
       };
     </script>
 
@@ -205,7 +263,7 @@
       let mixerActive = false;
 
       try {
-        const gltf = await loader.loadAsync('/models/VRM1_Constraint_Twist_Sample.vrm');
+        const gltf = await loader.loadAsync(flags.vrmUrl);
         scene.add(gltf.scene);
         currentVrm = gltf.userData.vrm ?? null;
 
@@ -537,7 +595,7 @@
       try {
         const constraintCapture = beforeLoadVrmCaptureNodeConstraints();
         const springBoneCapture = beforeLoadVrmCaptureSpringBones();
-        const vrm = await loadVrmAsync(scene, '/models/VRM1_Constraint_Twist_Sample.vrm');
+        const vrm = await loadVrmAsync(scene, flags.vrmUrl);
         const nodeConstraintManager = constraintCapture.getManager();
         constraintCapture.dispose();
         const springBoneManager = springBoneCapture.getManager();

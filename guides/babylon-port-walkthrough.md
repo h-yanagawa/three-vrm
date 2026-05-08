@@ -1253,3 +1253,30 @@ not a systemic offset.
   translation track values before adding the Animation to the group.
 - `packages/babylon-vrm-core/examples/compare.html` —
   `__probeHumanoidThree` / `__probeHumanoidBabylon` debug helpers.
+
+## compare.html — sidebar layout + VRM picker
+
+The toolbar sat across the top in a single horizontal flex row that
+overflowed every time we added a debug toggle. Reorganized the page
+into a `220px 1fr 1fr` grid: a left sidebar holding all controls,
+plus the existing two render panes on the right.
+
+Sidebar groups:
+
+- **VRM** — `<select>` of fixture URLs, including the existing
+  Twist sample and the spec-samples VRMs (Seed-san, UV-anim test,
+  expression overrides). Selection is persisted on `?vrm=`. Hand-
+  pasted URLs are accepted: any `?vrm=…` value not already in the
+  list is appended as a "(custom) …" option on first load.
+- **General** — wireframe / no cull / no anim / no skin / show
+  bones / color by bone (apply to both sides).
+- **Material debug** — unlit / dbg normal / dbg lit/shade
+  (apply to both sides).
+- **Babylon-only** — no bone texture / no constraint / negate
+  normal / hide outline / solid outline (debug). Only meaningful
+  on the babylon pane; isolated so the cross-side flags above stay
+  obviously bilateral.
+
+Both side scripts now read `flags.vrmUrl` instead of hard-coded
+paths, so swapping the dropdown reloads the page with the new
+fixture.
