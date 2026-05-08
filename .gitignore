@@ -11,3 +11,9 @@
 # Local browser-test artefacts
 /.playwright-mcp/
 /*.png
+.DS_Store
+
+# Mixamo-derived source files: keep the converted .vrma checked in,
+# but not the multi-MB .fbx originals — re-download from Mixamo if
+# regeneration is needed.
+*.fbx

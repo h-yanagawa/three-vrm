@@ -97,12 +97,41 @@ uniform float alphaCutoff;
 uniform vec3 vAmbientColor;
 uniform vec3 vEyePosition;
 
-// ── lights (Babylon auto-injects these per LIGHT{X}) ──────────────
-#include<helperFunctions>
-#include<lightFragmentDeclaration>[0..maxSimultaneousLights]
+// ── lights ────────────────────────────────────────────────────────
+// Babylon's `lightFragmentDeclaration` chunk is templated on `{X}`
+// and only expands inside Standard/PBRMaterial's own preprocessor;
+// ShaderMaterial does NOT auto-expand it. We therefore declare the
+// per-light uniforms by hand, gated on the `LIGHT{X}` defines that
+// `MToonMaterial._refreshDefines` emits when a light is bound.
+#ifdef LIGHT0
+uniform vec4 vLightData0;
+uniform vec4 vLightDiffuse0;
+uniform vec4 vLightDirection0;
+#endif
+#ifdef LIGHT1
+uniform vec4 vLightData1;
+uniform vec4 vLightDiffuse1;
+uniform vec4 vLightDirection1;
+#endif
+#ifdef LIGHT2
+uniform vec4 vLightData2;
+uniform vec4 vLightDiffuse2;
+uniform vec4 vLightDirection2;
+#endif
+#ifdef LIGHT3
+uniform vec4 vLightData3;
+uniform vec4 vLightDiffuse3;
+uniform vec4 vLightDirection3;
+#endif
 
 // ── MToon helpers (engine-agnostic) ───────────────────────────────
-const float RECIPROCAL_PI = 0.31830988618;
+// Babylon's auto-injected preamble (`helperFunctions` etc.) defines
+// `RECIPROCAL_PI` already in PBR pipelines but NOT for plain
+// ShaderMaterial — so a self-contained constant is the right move
+// here, just guarded so we don't clash with future auto-injects.
+#ifndef RECIPROCAL_PI
+#define RECIPROCAL_PI 0.31830988618
+#endif
 
 vec3 BRDF_Lambert(vec3 diffuseColor) {
   return RECIPROCAL_PI * diffuseColor;

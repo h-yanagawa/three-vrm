@@ -5,6 +5,17 @@ import type { VRMHumanoid } from './humanoid/VRMHumanoid';
 import type { VRMLookAt } from './lookAt/VRMLookAt';
 import type { VRMMeta } from './meta/VRMMeta';
 
+/**
+ * Duck-typed material that exposes a per-frame `update(delta)`.
+ * Mirrors three-vrm's `VRM.materials.forEach(m => m.update?.(delta))`
+ * pattern: `babylon-vrm-core` doesn't depend on the MToon package,
+ * but `BabylonVRM.update()` will tick anything in `params.materials`
+ * that quacks like `{ update(dt) }`.
+ */
+export interface UpdatableMaterial {
+  update(delta: number): void;
+}
+
 export interface BabylonVRMParameters {
   scene: Scene;
   /**
@@ -21,6 +32,13 @@ export interface BabylonVRMParameters {
   expressionManager: VRMExpressionManager | null;
   firstPerson: VRMFirstPerson | null;
   lookAt: VRMLookAt | null;
+  /**
+   * Materials whose `update(delta)` should be ticked each frame
+   * (currently MToon, for UV animation). Wired up by the umbrella
+   * `babylon-vrm` package; left empty when only `babylon-vrm-core`
+   * is in use.
+   */
+  materials?: UpdatableMaterial[];
 }
 
 /**
@@ -37,6 +55,7 @@ export class BabylonVRM {
   public readonly expressionManager: VRMExpressionManager | null;
   public readonly firstPerson: VRMFirstPerson | null;
   public readonly lookAt: VRMLookAt | null;
+  public readonly materials: UpdatableMaterial[];
 
   public constructor(params: BabylonVRMParameters) {
     this.scene = params.scene;
@@ -47,6 +66,7 @@ export class BabylonVRM {
     this.expressionManager = params.expressionManager;
     this.firstPerson = params.firstPerson;
     this.lookAt = params.lookAt;
+    this.materials = params.materials ?? [];
   }
 
   public get meshes(): AbstractMesh[] {
@@ -62,6 +82,7 @@ export class BabylonVRM {
     this.humanoid?.update();
     this.lookAt?.update(delta);
     this.expressionManager?.update();
+    for (const m of this.materials) m.update(delta);
   }
 
   /**

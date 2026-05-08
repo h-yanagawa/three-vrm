@@ -837,10 +837,82 @@ pnpm test          # 23 files, 125 tests passing (2 todo)
 pnpm build         # 16 packages built green
 ```
 
+## M6.2 — UV-animation parity + umbrella `loadVrmAsync`
+
+three-vrm runs MToon's per-frame `update(delta)` from inside
+`VRM.update(delta)` by walking `vrm.materials` and ducktyping a
+`material.update?.(delta)` call. The Babylon port had the
+`MToonMaterial.update(delta)` method on the material itself but no
+plumbing to call it, so UV animation never advanced.
+
+### What landed
+
+- **`BabylonVRM` now keeps a `materials: UpdatableMaterial[]`**
+  field. `BabylonVRM.update(dt)` ticks every entry's
+  `update(delta)` after the rig/lookAt/expression updates. The
+  collection is duck-typed (`{ update(delta): void }`) so
+  `babylon-vrm-core` doesn't depend on the MToon package.
+- **The umbrella `babylon-vrm` package now exports its own
+  `loadVrmAsync`** that wraps `babylon-vrm-core`'s. It calls
+  `registerAllVRMLoaderExtensions()`, captures every
+  `MToonMaterial` produced during the load via the existing
+  `beforeLoadVrmCaptureMToonMaterials()` helper, and pushes them
+  onto `vrm.materials` before returning. Mirrors three-vrm's
+  `VRMLoaderPlugin` + `vrm.update(delta)` flow.
+- **`babylon-side.html` switched to `@h-yanagawa/babylon-vrm`**
+  (the umbrella) — the importmap gained entries for the umbrella
+  itself plus every transitively-needed sub-package
+  (`materials-mtoon`, `materials-hdr-emissive-multiplier`,
+  `materials-v0compat`). Cache-bust to `?v=m17`.
+- **`three-side.html` switched to `@pixiv/three-vrm`'s
+  `VRMLoaderPlugin`** for parity. The previous setup loaded
+  `VRMCoreLoaderPlugin` plus a hand-curated subset, which silently
+  skipped MToon (and therefore UV animation) on the three side
+  too. Now both demos use their respective umbrella plugins, so
+  feature presence is symmetric.
+
+### Shader fix
+
+The first attempt at hooking up the MToon ShaderMaterial pipeline
+through the umbrella exposed a latent compile error: the fragment
+shader did `#include<lightFragmentDeclaration>[0..maxSimultaneousLights]`
+expecting Babylon to expand it the way StandardMaterial /
+PBRMaterial do, plus `#include<helperFunctions>`. Neither
+auto-expands inside plain `ShaderMaterial`, so on a real load
+GLSL chose to error out with `vLightData0 undeclared` /
+`RECIPROCAL_PI redefinition`.
+
+Fix: `mtoon.fragment.fx` now declares the per-light uniforms
+inline with explicit `#ifdef LIGHT{X}` guards (matching the same
+defines `MToonMaterial._refreshDefines` emits) and gates its own
+`RECIPROCAL_PI` constant with `#ifndef`.
+
+### VRM fixture upgrade
+
+The compare demo loads `VRMC_materials_mtoon_UV_Animation_Test`
+from the new `third_party/vrm-specification` git submodule (added
+this milestone). The animation track switched from
+`test.vrma` (3-second arms-down clip, no spring-bone or UV-anim
+exercise) to `HipHopDancing.vrma` — a 4.46-second Mixamo dance
+converted via `tk256ailab/fbx2vrma-converter` (cloned in
+`tmp/fbx2vrma-converter/` for reproducibility, gitignored).
+
+### Status (post-M6.2)
+
+```
+pnpm test          # 23 files, 125 tests passing (2 todo)
+pnpm build         # 16 packages built green
+```
+
+UV animation now plays on the babylon side. Two visual deltas
+remain (background fill darker on three side, slight position
+offset between the two avatars) — tracked as the next polish
+pass.
+
 ## How to Continue
 
-The M0..M8 spine, M6.1 (shaderized MToon), M5-bug, and M5-bug-2
-are all resolved. The remaining items are post-MVP:
+The M0..M8 spine, M6.1 (shaderized MToon), M5-bug, M5-bug-2, and
+M6.2 are all resolved. The remaining items are post-MVP:
 
 Beyond that, **M9** (delete `three-vrm-*` packages once the
 remaining gaps close) and **M10** (NodeMaterial-based MToon for
