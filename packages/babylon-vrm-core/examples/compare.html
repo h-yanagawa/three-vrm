@@ -535,6 +535,7 @@
         TransformNode,
         Vector3,
       } from '@babylonjs/core';
+      import { SkeletonViewer } from '@babylonjs/core/Debug/skeletonViewer';
       import '@babylonjs/loaders/glTF/2.0';
       import { loadVrmAsync } from '@h-yanagawa/babylon-vrm';
       import {
@@ -719,6 +720,34 @@
           for (const m of scene.meshes) {
             if (m === grid) continue;
             if (m.skeleton != null) m.skeleton = null;
+          }
+        }
+        if (flags.showBones) {
+          // One viewer per skeleton, drawn on top of the avatar with
+          // depth test disabled — the analogue of three's
+          // `THREE.SkeletonHelper` lines.
+          const seen = new Set();
+          for (const m of scene.meshes) {
+            const sk = m.skeleton;
+            if (sk == null || seen.has(sk)) continue;
+            seen.add(sk);
+            const viewer = new SkeletonViewer(
+              sk,
+              m,
+              scene,
+              true,
+              3,
+              { displayMode: SkeletonViewer.DISPLAY_LINES },
+            );
+            viewer.isEnabled = true;
+            viewer.color = new Color3(0.3, 1.0, 0.3); // bright green like three's helper
+            const dbg = viewer.debugMesh;
+            if (dbg != null) {
+              dbg.renderingGroupId = 3;
+              if (dbg.material != null) {
+                dbg.material.disableDepthWrite = true;
+              }
+            }
           }
         }
 
