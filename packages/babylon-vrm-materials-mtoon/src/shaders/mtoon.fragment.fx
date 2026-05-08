@@ -215,10 +215,17 @@ void main() {
 #endif
 
 #ifdef DEBUG_UNLIT
-  // Bypass the toon-shading + per-light loop and dump just
-  // litFactor (no texture sample, no light) so we can tell whether
-  // the baseColorTexture / litFactor uniform is the dim one.
-  gl_FragColor = vec4(litFactor, 1.0);
+  // Bypass the toon-shading + per-light loop and dump the base
+  // diffuse (litFactor * baseColorTexture). Useful for isolating
+  // texture / litFactor differences from lighting differences.
+  vec3 unlitCol = litFactor;
+  #ifdef USE_MAP
+  unlitCol *= texture2D(map, vMainUv).rgb;
+  #endif
+  // Apply the same gamma the lit path applies, so unlit pixel
+  // values can be compared directly against three's sRGB output.
+  unlitCol = pow(unlitCol, vec3(1.0 / 2.2));
+  gl_FragColor = vec4(unlitCol, 1.0);
   return;
 #endif
 
@@ -335,13 +342,13 @@ void main() {
 #endif
 
   // ─── Indirect / ambient diffuse ────────────────────────────────
-  // three-vrm's `RE_IndirectDiffuse_MToon` only mixes ambient into
-  // the lit path (no shade color). `vAmbientColor` already carries
-  // (sceneAmbient + Σ hemi.diffuse * intensity) folded by the CPU,
-  // and is in the same scale three-vrm uses for `irradiance` after
-  // `getAmbientLightIrradiance` × `BRDF_Lambert` cancels the PI
-  // factors — so no extra division here.
-  vec3 indirectDiffuse = vAmbientColor * diffuseColor.rgb;
+  // Mirrors three-vrm's `RE_IndirectDiffuse_MToon`:
+  //   reflectedLight.indirectDiffuse += irradiance * BRDF_Lambert(diffuseColor)
+  // where `irradiance = ambientLightColor + Σ hemi`. The CPU folds
+  // hemi + scene.ambientColor into `vAmbientColor`, so this matches
+  // three's irradiance scale; `BRDF_Lambert` then divides by π just
+  // like three's pipeline.
+  vec3 indirectDiffuse = vAmbientColor * BRDF_Lambert(diffuseColor.rgb);
 
   vec3 col = directDiffuse + indirectDiffuse;
 

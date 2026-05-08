@@ -231,6 +231,26 @@
             }
           });
         }
+        if (flags.unlit) {
+          // Replace each MToon material with a MeshBasicMaterial that
+          // samples the same baseColorTexture and applies litFactor
+          // (`color`). MeshBasicMaterial bypasses lighting entirely
+          // and lets through the texture's sRGB output the same way
+          // the babylon-side `DEBUG_UNLIT` branch does, so the two
+          // panes can be compared pixel-for-pixel.
+          gltf.scene.traverse((obj) => {
+            if (!(obj.isMesh || obj.isSkinnedMesh)) return;
+            const ms = Array.isArray(obj.material) ? obj.material : [obj.material];
+            const m = ms[0];
+            if (m == null) return;
+            const basic = new THREE.MeshBasicMaterial({
+              map: m.map ?? null,
+              color: m.color ?? new THREE.Color(1, 1, 1),
+              skinning: !!obj.isSkinnedMesh,
+            });
+            obj.material = basic;
+          });
+        }
         if (flags.dbgNormal) {
           // World-space normal visualization. three's built-in
           // `MeshNormalMaterial` outputs *view-space* normals, which
@@ -391,6 +411,7 @@
         Color4,
         DirectionalLight,
         Engine,
+        FreeCamera,
         HemisphericLight,
         MeshBuilder,
         Quaternion,

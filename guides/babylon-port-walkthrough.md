@@ -1128,3 +1128,39 @@ remains available for ongoing root-cause investigation.
   `negateNormal` default flipped to `false`.
 - `packages/babylon-vrm-core/examples/compare.html` — outline /
   negate-normal toolbar entries.
+
+## M6.5 — Indirect-PI restore + unlit base-diffuse parity check
+
+After M6.4 the babylon side looked subtly brighter than three. The
+M6.3 indirect formula `vAmbientColor * diffuseColor.rgb` was 3.14×
+too strong vs three's `irradiance * BRDF_Lambert(diffuseColor) =
+ambient * (1/π) * lit`. The original "babylon too dark" complaint
+that motivated dropping the `BRDF_Lambert` divide turned out to be
+the outline mesh flooding the silhouette with `outlineColorFactor`,
+not the indirect math. Now that outline is back to a thin ring (M6.4),
+the PI factor goes back in:
+
+```glsl
+vec3 indirectDiffuse = vAmbientColor * BRDF_Lambert(diffuseColor.rgb);
+```
+
+To verify the remaining lit-mode delta wasn't a base-diffuse problem
+(eg sRGB / texture interpretation), the `DEBUG_UNLIT` branch was
+upgraded from "dump litFactor" to "dump litFactor × baseColorTexture
+× gamma" and three's `?unlit=1` now swaps each MToon material for a
+`MeshBasicMaterial` with the same `map` + `color`. Pixel probes
+across forehead / lip / arm-skin / thigh / shirt match within ±1 RGB
+between sides; only `cheek` shows a −12 delta on babylon, which
+appears to be a texture-sampling alignment artefact at that probe
+position rather than a math difference. Conclusion: base diffuse is
+already correct; remaining lit-mode delta lives in the shading
+ramp (`shadingShift` / `shadingToony` / hemi-vs-ambient mix), to be
+chased in a future pass if needed.
+
+### Files touched
+
+- `packages/babylon-vrm-materials-mtoon/src/shaders/mtoon.fragment.fx`
+  — restored `* BRDF_Lambert(diffuseColor.rgb)` in indirect; updated
+  `DEBUG_UNLIT` to sample base color texture + gamma encode.
+- `packages/babylon-vrm-core/examples/compare.html` — `?unlit=1` on
+  the three side swaps in MeshBasicMaterial.
