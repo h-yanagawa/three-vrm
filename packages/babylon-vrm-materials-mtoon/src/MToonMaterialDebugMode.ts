@@ -3,4 +3,4 @@
  * featured MToon shader honours all three; the current PBR-fallback
  * `MToonMaterial` only stores the value for round-trip.
  */
-export type MToonMaterialDebugMode = 'none' | 'normal' | 'litShadeRate' | 'uv';
+export type MToonMaterialDebugMode = 'none' | 'normal' | 'litShadeRate' | 'uv' | 'unlit' | 'dotNL';

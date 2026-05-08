@@ -137,11 +137,17 @@ export class MToonMaterialLoaderExtension implements IGLTFLoaderExtension, IDisp
     const outlineMat = mtoon.clone(`${mtoon.name}_outline`) as MToonMaterial | null;
     if (outlineMat == null) return;
     outlineMat.isOutline = true;
-    // Render only back faces by inverting culling. Babylon's
-    // `sideOrientation = ClockWiseSideOrientation` is what flips the
-    // winding for the second pass.
+    // Render only the back faces of the outline-clone mesh — that's
+    // what produces the silhouette ring. Babylon's
+    // `sideOrientation = ClockWiseSideOrientation` flips the winding
+    // for this material, so what GL treats as "front face" maps to
+    // the cloned mesh's *back* triangles. We then enable
+    // backFaceCulling so the (now) front-facing pass culls and only
+    // the desired back-pass survives. Leaving culling off here
+    // renders both passes and the dark outline color floods the
+    // entire silhouette (visually identical to the body).
     outlineMat.sideOrientation = Material.ClockWiseSideOrientation;
-    outlineMat.backFaceCulling = false;
+    outlineMat.backFaceCulling = true;
     outline.material = outlineMat;
     outline.skeleton = host.skeleton;
     outline.morphTargetManager = host.morphTargetManager;

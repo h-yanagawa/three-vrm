@@ -202,6 +202,36 @@ void main() {
   return;
 #endif
 
+#ifdef DEBUG_UNLIT
+  // Bypass the toon-shading + per-light loop and dump just
+  // litFactor (no texture sample, no light) so we can tell whether
+  // the baseColorTexture / litFactor uniform is the dim one.
+  gl_FragColor = vec4(litFactor, 1.0);
+  return;
+#endif
+
+#ifdef DEBUG_DOTNL
+  // Show dotNL of the FIRST direct light only, encoded as
+  // R = max(dotNL, 0), G = max(-dotNL, 0), B = 0. So lit (front of
+  // light) → red, away from light → green, perpendicular → black.
+  #ifdef LIGHT0
+  {
+    vec3 lightDir;
+    if (vLightData0.w == 0.0) {
+      lightDir = normalize(vLightData0.xyz - vPositionW);
+    } else {
+      lightDir = normalize(-vLightData0.xyz);
+    }
+    vec3 N = normalize(vNormalW);
+    float d = dot(N, lightDir);
+    gl_FragColor = vec4(max(d, 0.0), max(-d, 0.0), 0.0, 1.0);
+  }
+  #else
+    gl_FragColor = vec4(0.0, 0.0, 1.0, 1.0);
+  #endif
+  return;
+#endif
+
   // ─── MToon material data ──────────────────────────────────────
   vec3 mtoonShadeColor = shadeColorFactor;
 #ifdef USE_SHADEMULTIPLYTEXTURE
@@ -294,10 +324,12 @@ void main() {
 
   // ─── Indirect / ambient diffuse ────────────────────────────────
   // three-vrm's `RE_IndirectDiffuse_MToon` only mixes ambient into
-  // the diffuse path (no shade color). `giEqualizationFactor`
-  // brightens the dark areas; we approximate by using it as the
-  // mix between vAmbientColor and a perceptually-flatter version.
-  vec3 indirectDiffuse = vAmbientColor * BRDF_Lambert(diffuseColor.rgb);
+  // the lit path (no shade color). `vAmbientColor` already carries
+  // (sceneAmbient + Σ hemi.diffuse * intensity) folded by the CPU,
+  // and is in the same scale three-vrm uses for `irradiance` after
+  // `getAmbientLightIrradiance` × `BRDF_Lambert` cancels the PI
+  // factors — so no extra division here.
+  vec3 indirectDiffuse = vAmbientColor * diffuseColor.rgb;
 
   vec3 col = directDiffuse + indirectDiffuse;
 
@@ -349,6 +381,11 @@ void main() {
 #ifdef OPAQUE
   diffuseColor.a = 1.0;
 #endif
+
+  // Linear → sRGB. Babylon's ShaderMaterial doesn't go through the
+  // image-processing post stack, so we encode here. Mirrors three's
+  // `renderer.outputColorSpace = SRGBColorSpace` default.
+  col = pow(col, vec3(1.0 / 2.2));
 
   gl_FragColor = vec4(col, diffuseColor.a);
 }

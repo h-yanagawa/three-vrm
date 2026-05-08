@@ -104,6 +104,15 @@ export class MToonMaterial extends ShaderMaterial {
 
   public mtoonDebugMode: MToonMaterialDebugMode = 'none';
 
+  /**
+   * Negate the world-space normal in the vertex shader. Workaround
+   * for a sign mismatch where Babylon's `useRightHandedSystem=true`
+   * glTF import renders VRM 1.0 normals ×−1 vs three-side. Default
+   * true while we investigate the root cause; set false to A/B
+   * compare with the un-negated path.
+   */
+  public negateNormal = true;
+
   /** Set to true on the cloned outline-pass material. */
   public isOutline = false;
 
@@ -217,10 +226,18 @@ export class MToonMaterial extends ShaderMaterial {
     // — Babylon ShaderMaterial calls this after the world matrix is
     // bound and before the draw, which is exactly when we want our
     // light + texture + scalar uniforms in place.
+    // Per-draw uniform refresh. We bypass Babylon's `Effect.setColor3`
+    // / `setFloat3` and write the uniforms directly with raw GL
+    // calls: every higher-level setter we tried short-circuited on
+    // a stale `_valueCache` after a program recompile / re-create
+    // and stopped reaching GL. Direct `gl.uniform*` calls always
+    // reach GL — the only thing we lose is the cache that
+    // would dedupe redundant writes, which is fine here.
     this.onBindObservable.add((mesh) => {
-      const effect = this.getEffect();
+      // eslint-disable-next-line @typescript-eslint/naming-convention
+      const effect = (this as unknown as { _activeEffect?: Effect })._activeEffect ?? this.getEffect();
       if (effect == null) return;
-      this._bindUniforms(effect, mesh as AbstractMesh);
+      this._pushUniformsDirect(effect, mesh as AbstractMesh);
     });
   }
 
@@ -267,6 +284,7 @@ export class MToonMaterial extends ShaderMaterial {
     out.uvAnimationRotationPhase = this.uvAnimationRotationPhase;
     // Misc
     out.mtoonDebugMode = this.mtoonDebugMode;
+    out.negateNormal = this.negateNormal;
     out.transparentWithZWrite = this.transparentWithZWrite;
     out.alpha = this.alpha;
     out.alphaMode = this.alphaMode;
@@ -342,6 +360,7 @@ export class MToonMaterial extends ShaderMaterial {
     if (usesUv) defines.push('#define MTOON_USE_UV');
 
     if (this.isOutline) defines.push('#define OUTLINE');
+    if (this.negateNormal) defines.push('#define NEGATE_NORMAL');
 
     if (this.alphaMode === 0 && this.alpha >= 1.0 && !this.needAlphaTesting()) {
       defines.push('#define OPAQUE');
@@ -371,6 +390,12 @@ export class MToonMaterial extends ShaderMaterial {
       case 'uv':
         defines.push('#define DEBUG_UV');
         break;
+      case 'unlit':
+        defines.push('#define DEBUG_UNLIT');
+        break;
+      case 'dotNL':
+        defines.push('#define DEBUG_DOTNL');
+        break;
     }
 
     if (mesh.isVerticesDataPresent('color')) defines.push('#define VERTEXCOLOR');
@@ -383,124 +408,178 @@ export class MToonMaterial extends ShaderMaterial {
     opts.defines = defines;
   }
 
-  private _bindUniforms(effect: Effect, mesh: AbstractMesh): void {
-    // ── Surface colors ───────────────────────────────────────────
-    effect.setColor3('litFactor', this.color);
-    effect.setFloat('opacity', this.alpha);
+  /**
+   * Push every per-material uniform / texture into ShaderMaterial's
+   * own internal maps (`_colors3` / `_floats` / `_textures` / etc.)
+   * so the parent's `bindForSubMesh` flushes them to GL on every
+   * draw — bypassing the per-uniform value-cache that
+   * `webGLPipelineContext` keeps on `effect.setColor3`-style direct
+   * writes (and which goes stale across recompiles).
+   *
+   * Re-runs on every `isReadyForSubMesh` so material edits propagate.
+   */
+  /**
+   * Push every per-material uniform straight to GL via `gl.uniform*`,
+   * bypassing Babylon's `Effect.set*` cache layer (which got
+   * desynced from real GL state after program recompile / clone
+   * draws and started no-op'ing every write).
+   *
+   * Texture units are still set via `effect.setTexture` because that
+   * path also drives sampler-uniform location assignment, which we
+   * don't want to re-implement.
+   */
+  private _pushUniformsDirect(effect: Effect, mesh: AbstractMesh): void {
+    /* eslint-disable @typescript-eslint/naming-convention */
+    const eng = this.getScene().getEngine() as unknown as { _gl: WebGL2RenderingContext };
+    const gl = eng._gl;
+    const program = (effect as unknown as { _pipelineContext?: { program: WebGLProgram } })._pipelineContext?.program;
+    /* eslint-enable @typescript-eslint/naming-convention */
+    if (program == null) return;
+    // Make sure subsequent uniform writes hit the right program. The
+    // current GL program may belong to a previous draw (grid /
+    // outline pass / wireframe overlay).
+    gl.useProgram(program);
 
-    effect.setColor3('shadeColorFactor', this.shadeColorFactor);
+    const set3 = (name: string, x: number, y: number, z: number) => {
+      const loc = gl.getUniformLocation(program, name);
+      if (loc != null) gl.uniform3f(loc, x, y, z);
+    };
+    const set4 = (name: string, x: number, y: number, z: number, w: number) => {
+      const loc = gl.getUniformLocation(program, name);
+      if (loc != null) gl.uniform4f(loc, x, y, z, w);
+    };
+    const set1 = (name: string, x: number) => {
+      const loc = gl.getUniformLocation(program, name);
+      if (loc != null) gl.uniform1f(loc, x);
+    };
+    const setMat3 = (name: string, mat: Float32Array) => {
+      const loc = gl.getUniformLocation(program, name);
+      if (loc != null) gl.uniformMatrix3fv(loc, false, mat);
+    };
+
+    // ── Surface colors ───────────────────────────────────────────
+    set3('litFactor', this.color.r, this.color.g, this.color.b);
+    set1('opacity', this.alpha);
+
+    set3('shadeColorFactor', this.shadeColorFactor.r, this.shadeColorFactor.g, this.shadeColorFactor.b);
     if (this.shadeMultiplyTexture != null) {
       effect.setTexture('shadeMultiplyTexture', this.shadeMultiplyTexture);
-      effect.setMatrix3x3('shadeMultiplyTextureUvTransform', getTextureUvTransform(this.shadeMultiplyTexture));
+      setMat3('shadeMultiplyTextureUvTransform', getTextureUvTransform(this.shadeMultiplyTexture));
     }
 
     if (this.map != null) {
       effect.setTexture('map', this.map);
-      effect.setMatrix3x3('mapUvTransform', getTextureUvTransform(this.map));
+      setMat3('mapUvTransform', getTextureUvTransform(this.map));
     }
 
     // ── Toon shading ─────────────────────────────────────────────
-    effect.setFloat('shadingShiftFactor', this.shadingShiftFactor);
-    effect.setFloat('shadingToonyFactor', this.shadingToonyFactor);
-    effect.setFloat('giEqualizationFactor', this.giEqualizationFactor);
+    set1('shadingShiftFactor', this.shadingShiftFactor);
+    set1('shadingToonyFactor', this.shadingToonyFactor);
+    set1('giEqualizationFactor', this.giEqualizationFactor);
     if (this.shadingShiftTexture != null) {
       effect.setTexture('shadingShiftTexture', this.shadingShiftTexture);
-      effect.setMatrix3x3('shadingShiftTextureUvTransform', getTextureUvTransform(this.shadingShiftTexture));
-      effect.setFloat('shadingShiftTextureScale', this.shadingShiftTextureScale);
+      setMat3('shadingShiftTextureUvTransform', getTextureUvTransform(this.shadingShiftTexture));
+      set1('shadingShiftTextureScale', this.shadingShiftTextureScale);
     }
 
     // ── Rim & matcap ─────────────────────────────────────────────
-    effect.setColor3('parametricRimColorFactor', this.parametricRimColorFactor);
-    effect.setFloat('rimLightingMixFactor', this.rimLightingMixFactor);
-    effect.setFloat('parametricRimFresnelPowerFactor', this.parametricRimFresnelPowerFactor);
-    effect.setFloat('parametricRimLiftFactor', this.parametricRimLiftFactor);
+    set3(
+      'parametricRimColorFactor',
+      this.parametricRimColorFactor.r,
+      this.parametricRimColorFactor.g,
+      this.parametricRimColorFactor.b,
+    );
+    set1('rimLightingMixFactor', this.rimLightingMixFactor);
+    set1('parametricRimFresnelPowerFactor', this.parametricRimFresnelPowerFactor);
+    set1('parametricRimLiftFactor', this.parametricRimLiftFactor);
     if (this.rimMultiplyTexture != null) {
       effect.setTexture('rimMultiplyTexture', this.rimMultiplyTexture);
-      effect.setMatrix3x3('rimMultiplyTextureUvTransform', getTextureUvTransform(this.rimMultiplyTexture));
+      setMat3('rimMultiplyTextureUvTransform', getTextureUvTransform(this.rimMultiplyTexture));
     }
     if (this.matcapTexture != null) {
-      effect.setColor3('matcapFactor', this.matcapFactor);
+      set3('matcapFactor', this.matcapFactor.r, this.matcapFactor.g, this.matcapFactor.b);
       effect.setTexture('matcapTexture', this.matcapTexture);
-      effect.setMatrix3x3('matcapTextureUvTransform', getTextureUvTransform(this.matcapTexture));
+      setMat3('matcapTextureUvTransform', getTextureUvTransform(this.matcapTexture));
     }
 
     // ── Emissive ─────────────────────────────────────────────────
-    effect.setColor3('emissive', this.emissive);
-    effect.setFloat('emissiveIntensity', this.emissiveIntensity);
+    set3('emissive', this.emissive.r, this.emissive.g, this.emissive.b);
+    set1('emissiveIntensity', this.emissiveIntensity);
     if (this.emissiveMap != null) {
       effect.setTexture('emissiveMap', this.emissiveMap);
-      effect.setMatrix3x3('emissiveMapUvTransform', getTextureUvTransform(this.emissiveMap));
+      setMat3('emissiveMapUvTransform', getTextureUvTransform(this.emissiveMap));
     }
 
     // ── Outline ──────────────────────────────────────────────────
-    effect.setFloat('outlineWidthFactor', this.outlineWidthFactor);
-    effect.setColor3('outlineColorFactor', this.outlineColorFactor);
-    effect.setFloat('outlineLightingMixFactor', this.outlineLightingMixFactor);
+    set1('outlineWidthFactor', this.outlineWidthFactor);
+    set3('outlineColorFactor', this.outlineColorFactor.r, this.outlineColorFactor.g, this.outlineColorFactor.b);
+    set1('outlineLightingMixFactor', this.outlineLightingMixFactor);
     if (this.outlineWidthMultiplyTexture != null) {
       effect.setTexture('outlineWidthMultiplyTexture', this.outlineWidthMultiplyTexture);
-      effect.setMatrix3x3(
-        'outlineWidthMultiplyTextureUvTransform',
-        getTextureUvTransform(this.outlineWidthMultiplyTexture),
-      );
+      setMat3('outlineWidthMultiplyTextureUvTransform', getTextureUvTransform(this.outlineWidthMultiplyTexture));
     }
 
     // ── UV animation ─────────────────────────────────────────────
-    effect.setFloat('uvAnimationScrollXOffset', this.uvAnimationScrollXOffset);
-    effect.setFloat('uvAnimationScrollYOffset', this.uvAnimationScrollYOffset);
-    effect.setFloat('uvAnimationRotationPhase', this.uvAnimationRotationPhase);
+    set1('uvAnimationScrollXOffset', this.uvAnimationScrollXOffset);
+    set1('uvAnimationScrollYOffset', this.uvAnimationScrollYOffset);
+    set1('uvAnimationRotationPhase', this.uvAnimationRotationPhase);
     if (this.uvAnimationMaskTexture != null) {
       effect.setTexture('uvAnimationMaskTexture', this.uvAnimationMaskTexture);
-      effect.setMatrix3x3('uvAnimationMaskTextureUvTransform', getTextureUvTransform(this.uvAnimationMaskTexture));
+      setMat3('uvAnimationMaskTextureUvTransform', getTextureUvTransform(this.uvAnimationMaskTexture));
     }
 
     // ── Alpha test ───────────────────────────────────────────────
-    if (this.needAlphaTesting()) effect.setFloat('alphaCutoff', this.alphaCutOff);
-
-    // ── Ambient + view position ──────────────────────────────────
-    const scene = this.getScene();
-    const ambient = scene.ambientColor;
-    effect.setFloat3('vAmbientColor', ambient.r, ambient.g, ambient.b);
-    const cam = scene.activeCamera;
-    if (cam != null) {
-      effect.setFloat3('vEyePosition', cam.position.x, cam.position.y, cam.position.z);
-    }
+    if (this.needAlphaTesting()) set1('alphaCutoff', this.alphaCutOff);
 
     // ── Lights ───────────────────────────────────────────────────
-    this._bindLights(effect, mesh);
-  }
-
-  private _bindLights(effect: Effect, mesh: AbstractMesh): void {
+    // HemisphericLight + scene.ambientColor are folded into the
+    // shader's indirect-diffuse path (`vAmbientColor`), matching
+    // three-vrm where AmbientLight + HemisphereLight contribute to
+    // `irradiance` in `RE_IndirectDiffuse_MToon`. Per-direct-light
+    // slots receive only directional/spot/point lights — packing a
+    // hemi as a fake directional makes the per-light dotNL go to zero
+    // for front-facing surfaces.
     const scene = this.getScene();
+    let ambR = scene.ambientColor.r;
+    let ambG = scene.ambientColor.g;
+    let ambB = scene.ambientColor.b;
     let lightIndex = 0;
     for (const light of scene.lights) {
-      if (lightIndex >= MAX_LIGHTS) break;
       if (!light.isEnabled() || !light.isReady()) continue;
       if (!light.canAffectMesh(mesh)) continue;
-
+      if (light instanceof HemisphericLight) {
+        ambR += light.diffuse.r * light.intensity;
+        ambG += light.diffuse.g * light.intensity;
+        ambB += light.diffuse.b * light.intensity;
+        continue;
+      }
+      if (lightIndex >= MAX_LIGHTS) continue;
       const dataU = MToonMaterial._lightDataScratch[lightIndex]!;
       const diffU = MToonMaterial._lightDiffuseScratch[lightIndex]!;
       const dirU = MToonMaterial._lightDirectionScratch[lightIndex]!;
-
       packLight(light, dataU, diffU, dirU);
-
-      effect.setVector4(`vLightData${lightIndex}`, dataU);
-      effect.setVector4(`vLightDiffuse${lightIndex}`, diffU);
-      effect.setVector4(`vLightDirection${lightIndex}`, dirU);
-
+      set4(`vLightData${lightIndex}`, dataU.x, dataU.y, dataU.z, dataU.w);
+      set4(`vLightDiffuse${lightIndex}`, diffU.x, diffU.y, diffU.z, diffU.w);
+      set4(`vLightDirection${lightIndex}`, dirU.x, dirU.y, dirU.z, dirU.w);
       lightIndex++;
     }
+    set3('vAmbientColor', ambR, ambG, ambB);
+
+    // ── View position ────────────────────────────────────────────
+    const cam = scene.activeCamera;
+    if (cam != null) set3('vEyePosition', cam.position.x, cam.position.y, cam.position.z);
   }
 }
 
 /**
- * Pack one Babylon light into the `(vLightData, vLightDiffuse, vLightDirection)`
- * tuple our shader's per-light loop reads.
+ * Pack one Babylon direct light into the `(vLightData, vLightDiffuse, vLightDirection)`
+ * tuple our shader's per-light loop reads. HemisphericLight is *not*
+ * a direct light here — the caller folds it into `vAmbientColor`.
  *
  *   - directional: data.xyz = direction (toward light), data.w = 1
  *   - point      : data.xyz = world position           , data.w = 0
  *   - spot       : data.xyz = world position           , data.w = 0
  *                  direction.xyz = light direction, direction.w = cos(angle)
- *   - hemispheric: treated as a directional from the up vector
  */
 function packLight(light: Light, data: Vector4, diffuse: Vector4, direction: Vector4): void {
   const c = light.diffuse;
@@ -525,13 +604,6 @@ function packLight(light: Light, data: Vector4, diffuse: Vector4, direction: Vec
   if (light instanceof PointLight) {
     const p = light.position;
     data.set(p.x, p.y, p.z, 0);
-    return;
-  }
-
-  if (light instanceof HemisphericLight) {
-    const d = light.direction;
-    data.set(d.x, d.y, d.z, 1);
-    direction.set(d.x, d.y, d.z, 0);
     return;
   }
 

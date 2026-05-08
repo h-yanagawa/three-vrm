@@ -33,33 +33,11 @@
       }
     </style>
 
-    <script src="https://cdn.babylonjs.com/babylon.js"></script>
-    <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.js"></script>
   </head>
 
   <body>
     <canvas id="renderCanvas"></canvas>
     <div id="status">loading…</div>
-
-    <script type="importmap">
-      {
-        "imports": {
-          "@babylonjs/core": "./babylon-shim.js?v=m17",
-          "@babylonjs/loaders/glTF/2.0/glTFLoader": "./babylon-loaders-shim.js?v=m17",
-          "@babylonjs/loaders/glTF/2.0/glTFLoaderInterfaces": "./babylon-loaders-shim.js?v=m17",
-          "@babylonjs/loaders/glTF/2.0/glTFLoaderExtensionRegistry": "./babylon-loaders-shim.js?v=m17",
-          "@babylonjs/loaders/glTF/glTFFileLoader": "./babylon-loaders-shim.js?v=m17",
-          "@h-yanagawa/babylon-vrm": "../../babylon-vrm/lib/babylon-vrm.module.js?v=m17",
-          "@h-yanagawa/babylon-vrm-core": "../lib/babylon-vrm-core.module.js?v=m17",
-          "@h-yanagawa/babylon-vrm-animation": "../../babylon-vrm-animation/lib/babylon-vrm-animation.module.js?v=m17",
-          "@h-yanagawa/babylon-vrm-node-constraint": "../../babylon-vrm-node-constraint/lib/babylon-vrm-node-constraint.module.js?v=m17",
-          "@h-yanagawa/babylon-vrm-springbone": "../../babylon-vrm-springbone/lib/babylon-vrm-springbone.module.js?v=m17",
-          "@h-yanagawa/babylon-vrm-materials-mtoon": "../../babylon-vrm-materials-mtoon/lib/babylon-vrm-materials-mtoon.module.js?v=m17",
-          "@h-yanagawa/babylon-vrm-materials-hdr-emissive-multiplier": "../../babylon-vrm-materials-hdr-emissive-multiplier/lib/babylon-vrm-materials-hdr-emissive-multiplier.module.js?v=m17",
-          "@h-yanagawa/babylon-vrm-materials-v0compat": "../../babylon-vrm-materials-v0compat/lib/babylon-vrm-materials-v0compat.module.js?v=m17"
-        }
-      }
-    </script>
 
     <script type="module">
       import {
@@ -76,6 +54,10 @@
         TransformNode,
         Vector3,
       } from '@babylonjs/core';
+      // Side-effect import: registers Babylon's glTF loader plugin
+      // with `SceneLoader`. Without this, `LoadAssetContainerAsync`
+      // can't parse `.glb`/`.vrm`.
+      import '@babylonjs/loaders/glTF/2.0';
       // Use the umbrella `loadVrmAsync` so MToon UV animation, outline
       // mesh cloning, HDR-emissive lowering, and v0 compat all run by
       // default. The core's `loadVrmAsync` is still exported under
@@ -91,7 +73,12 @@
         (status.textContent = Array.isArray(lines) ? lines.join('\n') : lines);
 
       const canvas = document.getElementById('renderCanvas');
-      const engine = new Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true });
+      // `adaptToDeviceRatio: true` makes Babylon size the WebGL
+      // backbuffer to `canvas.client{Width,Height} * devicePixelRatio`,
+      // matching three-side's `renderer.setPixelRatio(window.devicePixelRatio)`.
+      // Without it the demo renders at half resolution on Retina
+      // displays, which is what made the babylon side look soft.
+      const engine = new Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true }, true);
       const scene = new Scene(engine);
 
       // Debug instrumentation for the "specific bones go NaN" issue.
@@ -100,7 +87,7 @@
       // throws — the stack trace at the throw point points us at the
       // root cause.
       if (new URLSearchParams(location.search).get('watchNaN') === '1') {
-        const Q = window.BABYLON.Quaternion.prototype;
+        const Q = Quaternion.prototype;
         const orig = Q.copyFromFloats;
         Q.copyFromFloats = function (x, y, z, w) {
           if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) || !Number.isFinite(w)) {
@@ -137,9 +124,14 @@
       camera.lowerRadiusLimit = 0.5;
       camera.upperRadiusLimit = 8;
 
-      new HemisphericLight('hemi', new Vector3(0, 1, 0), scene).intensity = 0.6;
+      // MToon's BRDF_Lambert divides by PI (matching three-vrm's
+      // physical model). three.js's renderer pre-multiplies
+      // directional-light irradiance by PI so the two cancel; Babylon
+      // doesn't, so we need to up the intensity here to land in the
+      // same "white surface ≈ 1.0 at normal-facing-light" range.
+      new HemisphericLight('hemi', new Vector3(0, 1, 0), scene).intensity = 0.6 * Math.PI;
       const dir = new DirectionalLight('dir', new Vector3(-1, -1, -1), scene);
-      dir.intensity = 1.5;
+      dir.intensity = 1.5 * Math.PI;
 
       const grid = MeshBuilder.CreateGround('grid', { width: 5, height: 5, subdivisions: 10 }, scene);
       const gridMat = new StandardMaterial('gridMat', scene);
@@ -156,7 +148,7 @@
 
         const vrm = await loadVrmAsync(
           scene,
-          '../../../third_party/vrm-specification/samples/VRMC_materials_mtoon_UV_Animation_Test/vrm/VRMC_materials_mtoon_UV_Animation_Test.vrm',
+          '/models/VRM1_Constraint_Twist_Sample.vrm',
         );
 
         const nodeConstraintManager = constraintCapture.getManager();
@@ -338,7 +330,7 @@
         // M3: load and play a .vrma animation clip onto the avatar.
         const vrmAnims = await loadVrmAnimationAsync(
           scene,
-          '../../three-vrm-animation/examples/models/HipHopDancing.vrma',
+          '/models/HipHopDancing.vrma',
         );
         if (vrmAnims.length > 0 && !noAnim) {
           const handle = createVRMAnimationGroup(vrmAnims[0], vrm, scene, { name: 'vrma' });
@@ -358,6 +350,9 @@
           setTimeout(() => handle.group.play(true), startAt - Date.now());
         }
 
+        // Expose handles for debug poking from devtools / Playwright.
+        window.__demo = { engine, scene, vrm, nodeConstraintManager, springBoneManager };
+
         scene.onBeforeRenderObservable.add(() => {
           const dt = engine.getDeltaTime() / 1000;
           if (!noVrmUpdate) vrm.update(dt);
@@ -372,7 +367,8 @@
           // positions. `MeshBuilder.CreateLineSystem` with
           // `updatable: true` plus the `instance` shorthand lets us
           // patch the existing GPU buffer in place without allocating.
-          const B = window.BABYLON;
+          // (was `window.BABYLON` in the UMD-shim era; `MeshBuilder`
+          // is now imported as a named export at the top of the file.)
           const bonePairs = []; // { parent: TransformNode, child: TransformNode }
           for (const sk of scene.skeletons) {
             for (const bone of sk.bones) {
@@ -392,13 +388,13 @@
             dotPts.push([new Vector3(), new Vector3()]);
             dotPts.push([new Vector3(), new Vector3()]);
           }
-          const lines = B.MeshBuilder.CreateLineSystem(
+          const lines = MeshBuilder.CreateLineSystem(
             'boneLines',
             { lines: linePts, updatable: true },
             scene,
           );
           lines.color = new Color3(0.2, 1, 0.4);
-          const dots = B.MeshBuilder.CreateLineSystem(
+          const dots = MeshBuilder.CreateLineSystem(
             'boneDots',
             { lines: dotPts, updatable: true },
             scene,
@@ -438,8 +434,8 @@
               zseg[0].copyFromFloats(cp.x, cp.y, cp.z - r);
               zseg[1].copyFromFloats(cp.x, cp.y, cp.z + r);
             }
-            B.MeshBuilder.CreateLineSystem('boneLines', { lines: linePts, instance: lines }, scene);
-            B.MeshBuilder.CreateLineSystem('boneDots',  { lines: dotPts,  instance: dots  }, scene);
+            MeshBuilder.CreateLineSystem('boneLines', { lines: linePts, instance: lines }, scene);
+            MeshBuilder.CreateLineSystem('boneDots',  { lines: dotPts,  instance: dots  }, scene);
           });
         }
       } catch (err) {

@@ -90,7 +90,16 @@ void main() {
 
   vPositionW = worldPos.xyz;
   // Transform normal by world matrix (no non-uniform scale assumed).
+  // VRM 1.0 sample data renders with Z-flipped normals vs three-side
+  // under Babylon's `useRightHandedSystem=true` glTF import (probe-
+  // confirmed: same raw NORMAL accessor bytes, identity world
+  // matrix, det=+1 bones, yet rendered normals come out ×−1).
+  // `NEGATE_NORMAL` flips them back; root cause is still TBD so we
+  // expose this as a per-material toggle for A/B testing.
   vNormalW = normalize((finalWorld * vec4(normalUpdated, 0.0)).xyz);
+#ifdef NEGATE_NORMAL
+  vNormalW = -vNormalW;
+#endif
 #ifdef OUTLINE
   // Outline pass renders back faces; flip the normal so lighting
   // (used only for outlineLightingMixFactor) stays sensible.

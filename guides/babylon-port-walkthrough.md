@@ -939,3 +939,134 @@ The recurring gotchas across all remaining milestones:
   names.
 - Browser ESM modules cache by URL forever; suffix import-map
   paths with `?v=mN` to bust the cache when shims change.
+
+## M6.3 — Lighting parity, gamma, and a normal-sign workaround
+
+Goal: close the visible gap between three-side and babylon-side in
+`compare.html` for the existing VRM 1.0 sample. The body had been
+rendering as a dark red-brown silhouette while three drew it bright
+white. The investigation peeled off four independent issues.
+
+### What changed
+
+1. **HemisphericLight folded into ambient irradiance.** Previously the
+   hemi light was packed as a fake directional in the per-light loop,
+   which gave near-zero `dotNL` for camera-facing surfaces because
+   the substitute `lightDir` pointed straight down. We now sum
+   `hemi.diffuse * hemi.intensity` into a CPU-side accumulator and
+   push it as `vAmbientColor`, mirroring three-vrm's
+   `RE_IndirectDiffuse_MToon` where ambient + hemi feed
+   `irradiance`. Direct-light slots receive only directional / point
+   / spot. (`MToonMaterial._pushUniformsDirect`,
+   `packLight`).
+2. **Indirect-diffuse formula simplified.** The fragment shader was
+   doing `vAmbientColor * BRDF_Lambert(diffuseColor)`, double-dividing
+   by π relative to three's pipeline. Now it's
+   `vAmbientColor * diffuseColor.rgb` so a `vAmbientColor` of `0.4`
+   produces 40 % grey on shadow-side, matching three's
+   `AmbientLight(0.4)` after PI cancellations.
+   (`shaders/mtoon.fragment.fx`)
+3. **Linear → sRGB gamma at the fragment exit.** Babylon's
+   `ShaderMaterial` does not flow through the image-processing
+   post-stack, so the shader writes linear RGB and the canvas
+   displays it as if it were sRGB — visible as a uniform darkening.
+   We now `pow(col, 1/2.2)` before `gl_FragColor`, matching three's
+   default `outputColorSpace = SRGBColorSpace`. (`mtoon.fragment.fx`)
+4. **Normal-sign workaround.** With the three issues above fixed the
+   body still rendered shaded on the camera-facing side. A direct
+   `dbgNormal` pixel probe showed every body / face / hair / eye
+   normal was ×−1 of three-side's. The raw NORMAL accessor bytes,
+   the body mesh's world matrix (identity), and every bone matrix's
+   3×3 determinant (+1) all matched between sides — yet the
+   rasterized `vNormalW` came out negated. We do not yet know which
+   stage of Babylon's `useRightHandedSystem=true` glTF import
+   introduces the flip. Until that's tracked down, the vertex shader
+   has a `NEGATE_NORMAL` define gated by a new
+   `MToonMaterial.negateNormal` boolean (default `true`), which lands
+   us on three-vrm's lighting convention. The compare demo exposes
+   the toggle as a `raw normal (babylon, no negate)` checkbox so the
+   two paths can be A/B'd side-by-side without rebuilding.
+5. **Outline pass disabled at the loader level.** The cloned
+   outline mesh was filling the silhouette with `outlineColorFactor`
+   instead of producing a back-face ring. Tracked it to the outline
+   material having `backFaceCulling=false` so both faces drew with
+   the dark outline colour. We've early-returned from
+   `_maybeAttachOutline` and left the implementation in place behind
+   the early-return for the next pass. The outline-on/off toggle and
+   the proper culling fix come in M6.4.
+
+### compare.html demo cleanup
+
+- Removed `cpu skin`, `no morph`, `invert Y`, `no vrm.update` toggles
+  and their wiring — none of them turned out to be load-bearing for
+  recent investigations and they were noise in the toolbar.
+- Added `dbg normal` (already present, now covers both sides — the
+  three side renders a tiny custom `ShaderMaterial` that uses
+  `<skinnormal_vertex>` to emit world-space `0.5 + 0.5 * N`, matching
+  babylon's `mtoonDebugMode='normal'` output).
+- Added `dbg lit/shade (babylon)` — flips every MToon material into
+  `litShadeRate` debug mode.
+- Added `raw normal (babylon, no negate)` — disables the
+  `negateNormal` workaround so the un-hacked normals can be
+  compared. (Default off → hack applied → matches three-side.)
+- Added `globalThis.__three` mirror of `globalThis.__demo` so debug
+  probes can reach into the three side's scene / camera / VRM
+  without instrumenting per-query.
+- Vite shader plugin now invalidates the module graph on `.fx` /
+  `.vert` / `.frag` changes (`handleHotUpdate`), and the
+  `registerShaders.ts` hook walks the active scene to release
+  Effects + dirty all MToon materials so the next bind triggers a
+  fresh GL compile against the freshly imported source string.
+
+### Verification
+
+- `compare.html` (default, no toggles): three and babylon show the
+  same Constraint Twist Sample T-pose with matching shirt /
+  shorts / skin tones. Body shading silhouette now reads as bright
+  white instead of dark red-brown.
+- `compare.html?dbgNormal=1`: world-space normals match across all
+  measured probe points (chest, eye, hair, back-of-head) when the
+  `negateNormal` hack is on. With `?rawNormal=1`, normals come out
+  exactly negated from three.
+- `compare.html?dbgShade=1`: both sides now expose their
+  `litShadeRate` debug branch. The shading factors agree closely on
+  the front-facing surfaces; minor differences on grazing surfaces
+  remain as a follow-up but don't manifest visibly in the lit image.
+
+### Known follow-ups
+
+- **Normal-sign root cause.** Suspect zone: how Babylon's glTF loader
+  consumes the bind matrices / inverse-bind matrices under
+  `useRightHandedSystem=true` and feeds them to the bone texture.
+  Until pinpointed, `MToonMaterial.negateNormal` ships defaulting to
+  true.
+- **Outline pass.** Currently early-returned. The cloned-mesh
+  approach with `sideOrientation=ClockWise + backFaceCulling=true`
+  did not produce a silhouette ring on first attempt — needs a
+  closer look at how Babylon resolves `sideOrientation` for cloned
+  meshes under RH mode.
+- **Light intensity convention.** `compare.html` now uses
+  `hemi.intensity = 0.4` (no π) and `dir.intensity = π` to mirror
+  three's `AmbientLight(0.4) + DirectionalLight(π)` post-PI
+  cancellation. We should formalize this into the demo HTML
+  comments rather than leave it as folklore.
+
+### Files touched
+
+- `packages/babylon-vrm-materials-mtoon/src/MToonMaterial.ts` —
+  `negateNormal` field, hemi → ambient fold, `vAmbientColor` /
+  `vEyePosition` push order.
+- `packages/babylon-vrm-materials-mtoon/src/shaders/mtoon.vertex.fx` —
+  `NEGATE_NORMAL` define gate.
+- `packages/babylon-vrm-materials-mtoon/src/shaders/mtoon.fragment.fx` —
+  indirect formula, sRGB gamma, `DEBUG_DOTNL` debug branch.
+- `packages/babylon-vrm-materials-mtoon/src/shaders/registerShaders.ts` —
+  HMR hook that releases Effects + dirties materials on shader
+  edits.
+- `packages/babylon-vrm-materials-mtoon/src/MToonMaterialLoaderExtension.ts` —
+  outline `_maybeAttachOutline` early-returned.
+- `packages/babylon-vrm-core/examples/compare.html` — toolbar
+  cleanup + new `dbgNormal` / `dbgShade` / `rawNormal` toggles +
+  three-side `__three` global.
+- `packages/babylon-vrm-core/examples/vite.config.js` —
+  `handleHotUpdate` for shader files.
