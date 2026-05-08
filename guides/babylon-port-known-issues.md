@@ -55,6 +55,65 @@ The compare demo
 
 ### Status: ✅ resolved 2026-05-07
 
+## ~~M5-bug-2 — Spring-bone NaN poisoning destroys whole skin patches~~ (resolved 2026-05-08)
+
+### Symptom
+
+Loading `VRM1_Constraint_Twist_Sample.vrm` on the Babylon side
+collapsed roughly half the body geometry to the origin (hips/legs,
+upper arms, shirt below the waist). Head, hands, and the upper
+torso rendered fine. The avatar's skinning data, inverse bind
+matrices, vertex buffers, and node hierarchy all checked out;
+the bug only appeared after the first render frame.
+
+### Root cause
+
+`VRMSpringBoneJoint.update()` ran a normalisation
+(`(_nextTail - bonePos).normalize()`) whose denominator could hit
+zero on certain helper bones — `J_Sec_*_TopsUpperLeg*`,
+`J_Sec_*_TopsUpperArm*` — wired into short spring chains on this
+fixture. Once a single frame produced `(0,0,0)/0 = NaN`, the
+joint wrote the NaN into `bone.rotationQuaternion`. From that
+point on:
+
+1. `Skeleton.prepare()` re-read the TN's `rotationQuaternion`
+   every frame, propagating NaN into the bone's
+   `getFinalMatrix()`.
+2. Every other joint sharing the same TransformNode chain
+   captured the NaN into its own `_initialLocalMatrix` on its
+   first `setInitState()` and re-injected NaN forever after.
+3. The GPU bone texture was rebuilt from the poisoned
+   `_transformMatrices` array, so any vertex weighted to a
+   tainted bone (transitively!) clipped to the origin.
+
+### Fix
+
+`packages/babylon-vrm-springbone/src/VRMSpringBoneJoint.ts`:
+
+- `update()` early-returns when the inner / outer normalisation
+  denominator is zero or non-finite — never writes NaN back to
+  `bone.rotationQuaternion`.
+- `setInitState()` snaps the captured rest rotation to identity if
+  the TransformNode it's reading from is already non-finite.
+
+Two regression tests in
+`src/tests/joint.numerical.test.ts` cover both cases (degenerate
+joint, pre-poisoned TN). 23/23 test files green at 125 tests.
+
+### How we caught it
+
+The compare-demo toolbar (`compare.html?wireframe=1`,
+`?colorByBone=1`, `?cpuSkin=1`, `?noConstraint=1`, etc.) bisected
+the symptom down to "spring-bone update writing into the bone"
+within a few iterations. The decisive step was the `?watchNaN=1`
+URL flag that monkey-patches `Quaternion.copyFromFloats` /
+`copyFrom` to throw at the first non-finite value — its stack
+trace pointed straight at `setFromUnitVectorsToRef → joint.update`.
+
+These toolbar toggles + the `watchNaN` patch are left in place;
+they're cheap and the next porting defect is unlikely to be the
+last.
+
 ## How to recognise the same class of bug elsewhere
 
 The Babylon row-vector / row-major convention only matters for

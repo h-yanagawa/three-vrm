@@ -761,10 +761,86 @@ The compare demo
 `springBoneManager.update(dt)` again, with the cache-bust query
 bumped to `?v=m7`.
 
+## M5-bug-2 — Resolved (degenerate-joint NaN poisoning)
+
+A second spring-bone defect surfaced the moment we started loading
+real-world VRMs: huge patches of `VRM1_Constraint_Twist_Sample`'s
+body collapsed to the origin while head, hands, and shirt centre
+rendered fine.
+
+### Root cause
+
+Some VRMs (this fixture among them) wire short spring-bone chains
+onto **constraint helper bones** (`J_Sec_*_TopsUpperLeg*`,
+`J_Sec_*_TopsUpperArm*`). On certain frames their integrator
+produces a `_nextTail` that lands exactly on the bone's world
+position, so the next normalisation runs `(0,0,0) / 0` and yields
+`(NaN, NaN, NaN)`. The joint then writes that NaN back into
+`bone.rotationQuaternion` (a TransformNode property — Babylon's
+`Skeleton.prepare()` reads from it every frame) and the entire GPU
+bone texture stays poisoned for the rest of the session: vertices
+weighted to any descendant of the poisoned bone get multiplied by a
+NaN matrix and clip-out to the origin.
+
+The blast radius surprised us — even bones in *other* skin
+clusters end up tainted because Babylon shares matrix-update state
+across skeletons that hold the same TransformNodes.
+
+### Fix
+
+`packages/babylon-vrm-springbone/src/VRMSpringBoneJoint.ts`:
+
+1. **Two early-returns inside `update()`** — when the
+   `_nextTail - bonePos` vector or its inverse-transformed counterpart
+   has zero / non-finite length, skip the
+   `bone.rotationQuaternion = …` write so a one-off degenerate frame
+   can never poison the rig permanently.
+2. **`setInitState()` defensively snaps the bone's rotation to
+   identity** if it's already non-finite when the joint captures
+   rest pose. Real VRMs build several joint chains from a shared
+   `onReady()` pass and one chain can corrupt a TransformNode before
+   another chain's `setInitState()` runs; without this guard the
+   poisoned rotation gets baked into `_initialLocalMatrix` and
+   replays forever.
+
+### Tests
+
+`packages/babylon-vrm-springbone/src/tests/joint.numerical.test.ts`
+gains two regression cases:
+
+- `does not write NaN to the bone when the joint is degenerate at
+  start of frame` — child co-located with bone.
+- `recovers when setInitState is called on a bone whose
+  rotationQuaternion is already NaN` — TransformNode is pre-poisoned
+  before the joint is constructed.
+
+### Diagnostic infrastructure
+
+The compare demo
+(`packages/babylon-vrm-core/examples/compare.html` +
+`babylon-side.html` + `three-side.html`) gained a checkbox toolbar
+that maps directly to URL flags forwarded to both iframes. The
+toggles let you bisect a render bug without editing code:
+`wireframe`, `cull` (no back-face cull), `invertY`, `noAnim`,
+`noMorph`, `noSkin`, `noVrmUpdate`, `showBones`, `colorByBone`,
+`cpuSkin`, `noBoneTexture`, `noConstraint`. There's also a
+`watchNaN` URL flag that monkey-patches `Quaternion.copyFromFloats`
+/ `copyFrom` to throw at the first NaN — the stack trace is what
+ultimately pointed us at `VRMSpringBoneJoint.update`. These are
+left in place because they're cheap and the next porting bug is
+unlikely to be the last.
+
+### Status (post-M5-bug-2)
+
+```
+pnpm test          # 23 files, 125 tests passing (2 todo)
+pnpm build         # 16 packages built green
+```
+
 ## How to Continue
 
-The M0..M8 spine plus M6.1 (shaderized MToon) and M5-bug are
-resolved. The remaining items are post-MVP:
+The M0..M8 spine, M6.1 (shaderized MToon), M5-bug, and M5-bug-2
+are all resolved. The remaining items are post-MVP:
 
 Beyond that, **M9** (delete `three-vrm-*` packages once the
 remaining gaps close) and **M10** (NodeMaterial-based MToon for

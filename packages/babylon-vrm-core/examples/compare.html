@@ -15,7 +15,7 @@
       .grid {
         display: grid;
         grid-template-columns: 1fr 1fr;
-        grid-template-rows: 28px 1fr;
+        grid-template-rows: 28px 32px 1fr;
         height: 100vh;
         gap: 1px;
         background: #444;
@@ -24,6 +24,24 @@
         background: #222;
         padding: 6px 12px;
         font-weight: 600;
+      }
+      .toolbar {
+        background: #1a1a1a;
+        padding: 6px 12px;
+        display: flex;
+        gap: 14px;
+        align-items: center;
+        grid-column: 1 / span 2;
+        font: 12px/1.2 system-ui, sans-serif;
+        color: #ddd;
+      }
+      .toolbar label {
+        cursor: pointer;
+        user-select: none;
+      }
+      .toolbar input {
+        margin-right: 4px;
+        vertical-align: middle;
       }
       iframe {
         width: 100%;
@@ -37,8 +55,80 @@
     <div class="grid">
       <div class="header">three.js + @pixiv/three-vrm-core</div>
       <div class="header">Babylon.js + @h-yanagawa/babylon-vrm-core</div>
-      <iframe src="./three-side.html" title="three side"></iframe>
-      <iframe src="./babylon-side.html" title="babylon side"></iframe>
+      <div class="toolbar">
+        <label><input type="checkbox" id="wireframe" />wireframe</label>
+        <label><input type="checkbox" id="cull" />no cull</label>
+        <label><input type="checkbox" id="invertY" />invert Y</label>
+        <label><input type="checkbox" id="noAnim" />no anim</label>
+        <label><input type="checkbox" id="noMorph" />no morph</label>
+        <label><input type="checkbox" id="noSkin" />no skin</label>
+        <label><input type="checkbox" id="noVrmUpdate" />no vrm.update (babylon only)</label>
+        <label><input type="checkbox" id="showBones" />show bones</label>
+        <label><input type="checkbox" id="colorByBone" />color by bone</label>
+        <label><input type="checkbox" id="cpuSkin" />cpu skin (babylon only)</label>
+        <label><input type="checkbox" id="noBoneTexture" />no bone texture (babylon only)</label>
+        <label><input type="checkbox" id="noConstraint" />no constraint (babylon only)</label>
+      </div>
+      <iframe id="threeFrame" title="three side"></iframe>
+      <iframe id="babylonFrame" title="babylon side"></iframe>
     </div>
+    <script>
+      // Toolbar checkboxes drive the query string forwarded to both
+      // iframes. `cull` is special-cased: the side pages read
+      // `?cull=0` (truthy "off"), so the checkbox UI maps "on" →
+      // `cull=0`. Other toggles map "on" → `<name>=1`.
+      const flags = [
+        { id: 'wireframe', param: 'wireframe', whenOn: '1' },
+        { id: 'cull', param: 'cull', whenOn: '0' },
+        { id: 'invertY', param: 'invertY', whenOn: '1' },
+        { id: 'noAnim', param: 'noAnim', whenOn: '1' },
+        { id: 'noMorph', param: 'noMorph', whenOn: '1' },
+        { id: 'noSkin', param: 'noSkin', whenOn: '1' },
+        { id: 'noVrmUpdate', param: 'noVrmUpdate', whenOn: '1' },
+        { id: 'showBones', param: 'showBones', whenOn: '1' },
+        { id: 'colorByBone', param: 'colorByBone', whenOn: '1' },
+        { id: 'cpuSkin', param: 'cpuSkin', whenOn: '1' },
+        { id: 'noBoneTexture', param: 'noBoneTexture', whenOn: '1' },
+        { id: 'noConstraint', param: 'noConstraint', whenOn: '1' },
+      ];
+      const threeFrame = document.getElementById('threeFrame');
+      const babylonFrame = document.getElementById('babylonFrame');
+
+      // Hydrate the toolbar from the current URL so a deep-linked
+      // `compare.html?wireframe=1` lands with the box pre-checked.
+      const initial = new URLSearchParams(location.search);
+      for (const f of flags) {
+        const cb = document.getElementById(f.id);
+        cb.checked = initial.get(f.param) === f.whenOn;
+        cb.addEventListener('change', refresh);
+      }
+
+      function buildSearch() {
+        const out = new URLSearchParams();
+        for (const f of flags) {
+          const cb = document.getElementById(f.id);
+          if (cb.checked) out.set(f.param, f.whenOn);
+        }
+        const s = out.toString();
+        return s ? '?' + s : '';
+      }
+
+      function refresh() {
+        const search = buildSearch();
+        // Update the parent URL so reloads / sharing preserve state.
+        history.replaceState(null, '', location.pathname + search);
+        // Reload each iframe from scratch (assigning .src is enough
+        // when the URL changes, but we use replace() so the
+        // navigation doesn't bloat the iframe history stack).
+        threeFrame.contentWindow.location.replace('./three-side.html' + search);
+        babylonFrame.contentWindow.location.replace('./babylon-side.html' + search);
+      }
+
+      // Initial load uses .src (no contentWindow yet on the iframe
+      // until first navigation).
+      const initialSearch = buildSearch();
+      threeFrame.src = './three-side.html' + initialSearch;
+      babylonFrame.src = './babylon-side.html' + initialSearch;
+    </script>
   </body>
 </html>

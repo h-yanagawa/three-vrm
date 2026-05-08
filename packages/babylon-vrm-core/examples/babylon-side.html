@@ -44,15 +44,15 @@
     <script type="importmap">
       {
         "imports": {
-          "@babylonjs/core": "./babylon-shim.js?v=m7",
-          "@babylonjs/loaders/glTF/2.0/glTFLoader": "./babylon-loaders-shim.js?v=m7",
-          "@babylonjs/loaders/glTF/2.0/glTFLoaderInterfaces": "./babylon-loaders-shim.js?v=m7",
-          "@babylonjs/loaders/glTF/2.0/glTFLoaderExtensionRegistry": "./babylon-loaders-shim.js?v=m7",
-          "@babylonjs/loaders/glTF/glTFFileLoader": "./babylon-loaders-shim.js?v=m7",
-          "@h-yanagawa/babylon-vrm-core": "../lib/babylon-vrm-core.module.js?v=m7",
-          "@h-yanagawa/babylon-vrm-animation": "../../babylon-vrm-animation/lib/babylon-vrm-animation.module.js?v=m7",
-          "@h-yanagawa/babylon-vrm-node-constraint": "../../babylon-vrm-node-constraint/lib/babylon-vrm-node-constraint.module.js?v=m7",
-          "@h-yanagawa/babylon-vrm-springbone": "../../babylon-vrm-springbone/lib/babylon-vrm-springbone.module.js?v=m7"
+          "@babylonjs/core": "./babylon-shim.js?v=m13",
+          "@babylonjs/loaders/glTF/2.0/glTFLoader": "./babylon-loaders-shim.js?v=m13",
+          "@babylonjs/loaders/glTF/2.0/glTFLoaderInterfaces": "./babylon-loaders-shim.js?v=m13",
+          "@babylonjs/loaders/glTF/2.0/glTFLoaderExtensionRegistry": "./babylon-loaders-shim.js?v=m13",
+          "@babylonjs/loaders/glTF/glTFFileLoader": "./babylon-loaders-shim.js?v=m13",
+          "@h-yanagawa/babylon-vrm-core": "../lib/babylon-vrm-core.module.js?v=m13",
+          "@h-yanagawa/babylon-vrm-animation": "../../babylon-vrm-animation/lib/babylon-vrm-animation.module.js?v=m13",
+          "@h-yanagawa/babylon-vrm-node-constraint": "../../babylon-vrm-node-constraint/lib/babylon-vrm-node-constraint.module.js?v=m13",
+          "@h-yanagawa/babylon-vrm-springbone": "../../babylon-vrm-springbone/lib/babylon-vrm-springbone.module.js?v=m13"
         }
       }
     </script>
@@ -84,6 +84,32 @@
       const canvas = document.getElementById('renderCanvas');
       const engine = new Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true });
       const scene = new Scene(engine);
+
+      // Debug instrumentation for the "specific bones go NaN" issue.
+      // When `?watchNaN=1` is on, every Quaternion `copyFromFloats` /
+      // `set` / `copyFrom` call that produces a non-finite value
+      // throws — the stack trace at the throw point points us at the
+      // root cause.
+      if (new URLSearchParams(location.search).get('watchNaN') === '1') {
+        const Q = window.BABYLON.Quaternion.prototype;
+        const orig = Q.copyFromFloats;
+        Q.copyFromFloats = function (x, y, z, w) {
+          if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) || !Number.isFinite(w)) {
+            // eslint-disable-next-line no-console
+            console.error('NaN/null in Quaternion.copyFromFloats', x, y, z, w, new Error().stack);
+            throw new Error('NaN in Quaternion.copyFromFloats: ' + [x,y,z,w].join(','));
+          }
+          return orig.call(this, x, y, z, w);
+        };
+        const origCopyFrom = Q.copyFrom;
+        Q.copyFrom = function (other) {
+          if (!Number.isFinite(other?._x) || !Number.isFinite(other?._y) || !Number.isFinite(other?._z) || !Number.isFinite(other?._w)) {
+            console.error('NaN/null in Quaternion.copyFrom source', other, new Error().stack);
+            throw new Error('NaN in Quaternion.copyFrom source');
+          }
+          return origCopyFrom.call(this, other);
+        };
+      }
       // `loadVrmAsync` defaults to forcing scene.useRightHandedSystem
       // because VRM is authored in glTF's right-handed convention.
       scene.clearColor = new Color4(0.066, 0.078, 0.094, 1);
@@ -129,6 +155,170 @@
         const springBoneManager = springBoneCapture.getManager();
         springBoneCapture.dispose();
 
+        // Debug toggles (forwarded from compare.html via its query
+        // string). All optional, default off.
+        //   ?wireframe=1 — flat-white wireframe over every avatar
+        //     primitive. Replaces the material so per-pixel shading
+        //     (MToon, PBR) doesn't leak through.
+        //   ?cull=0 — disables back-face culling on every avatar
+        //     primitive. Useful when geometry looks "punched
+        //     inwards" or inside-out.
+        //   ?invertY=1 — flips Y on every primitive's vertex
+        //     positions (in place). Sanity-checks whether the rig is
+        //     authored for a different handedness than the scene.
+        const params = new URLSearchParams(location.search);
+        const wireframe = params.get('wireframe') === '1';
+        const noCull = params.get('cull') === '0';
+        const invertY = params.get('invertY') === '1';
+        const noAnim = params.get('noAnim') === '1';
+        const noMorph = params.get('noMorph') === '1';
+        const noSkin = params.get('noSkin') === '1';
+        const noVrmUpdate = params.get('noVrmUpdate') === '1';
+        const showBones = params.get('showBones') === '1';
+        const colorByBone = params.get('colorByBone') === '1';
+        const cpuSkin = params.get('cpuSkin') === '1';
+        const noBoneTexture = params.get('noBoneTexture') === '1';
+        const noConstraint = params.get('noConstraint') === '1';
+
+        if (noBoneTexture) {
+          // Switch every skeleton off the bone-texture path. Babylon
+          // will fall back to a `mBones[BonesPerMesh]` uniform array,
+          // which is updated synchronously each frame from
+          // `Skeleton.prepare()`. If the bug stems from a desync /
+          // upload glitch on the bone texture path, this should
+          // resolve it; if it persists, the matrix computation itself
+          // is the suspect.
+          for (const sk of scene.skeletons) {
+            sk.useTextureToStoreBoneMatrices = false;
+          }
+          // Force materials to re-derive their effect against the new
+          // skeleton mode (Babylon caches the compiled effect by
+          // define string and will recompile on the next frame).
+          for (const m of scene.meshes) {
+            if (m === grid || m.material == null) continue;
+            m.material.markAsDirty?.(1);
+          }
+        }
+
+        if (cpuSkin) {
+          // Force CPU skinning: each frame Babylon will compute the
+          // skinned vertex positions on the JS side and upload the
+          // result instead of relying on the GPU bone texture / mBones
+          // uniform. If the bug stems from a desync between the JS
+          // side state and what the GPU sees, this should resolve it.
+          for (const m of scene.meshes) {
+            if (m === grid || m.skeleton == null) continue;
+            m.computeBonesUsingShaders = false;
+          }
+        }
+
+        if (noSkin) {
+          // Detach skeletons so each primitive renders at its raw
+          // bind-pose vertex positions. Helps separate skinning bugs
+          // from index/vertex/morph bugs.
+          for (const m of scene.meshes) {
+            if (m === grid) continue;
+            if (m.skeleton != null) m.skeleton = null;
+          }
+        }
+
+        if (noMorph) {
+          // Zero out every morph target influence so primitives
+          // render at their rest geometry. Helps isolate whether the
+          // missing-faces symptom is morph-target-driven.
+          for (const m of scene.meshes) {
+            const mgr = m.morphTargetManager;
+            if (mgr == null) continue;
+            for (let i = 0; i < mgr.numTargets; i++) {
+              const t = mgr.getTarget(i);
+              if (t != null) t.influence = 0;
+            }
+          }
+        }
+
+        if (colorByBone) {
+          // For every skinned mesh, write a per-vertex color where the
+          // hue is derived from the dominant bone index (the bone with
+          // the highest weight in the 4-influence tuple). All faces
+          // weighted to the same bone end up the same colour, so a
+          // glance at the avatar tells you which bone group is broken.
+          for (const m of scene.meshes) {
+            if (m === grid || m.skeleton == null) continue;
+            const idx = m.getVerticesData('matricesIndices');
+            const wts = m.getVerticesData('matricesWeights');
+            if (idx == null || wts == null) continue;
+            const numV = idx.length / 4;
+            const colors = new Float32Array(numV * 4);
+            for (let v = 0; v < numV; v++) {
+              let bestI = 0, bestW = -1;
+              for (let k = 0; k < 4; k++) {
+                if (wts[v*4+k] > bestW) { bestW = wts[v*4+k]; bestI = idx[v*4+k]; }
+              }
+              // Hash bone index → colour. Three primes spread the hue.
+              const h = ((bestI * 0.6180339887) % 1);
+              const s = 0.7;
+              const l = 0.55;
+              const c = (1 - Math.abs(2*l - 1)) * s;
+              const x = c * (1 - Math.abs(((h * 6) % 2) - 1));
+              const mlt = l - c/2;
+              let r=0, g=0, b=0;
+              const seg = Math.floor(h * 6);
+              if (seg === 0) { r=c; g=x; }
+              else if (seg === 1) { r=x; g=c; }
+              else if (seg === 2) { g=c; b=x; }
+              else if (seg === 3) { g=x; b=c; }
+              else if (seg === 4) { r=x; b=c; }
+              else { r=c; b=x; }
+              colors[v*4]   = r + mlt;
+              colors[v*4+1] = g + mlt;
+              colors[v*4+2] = b + mlt;
+              colors[v*4+3] = 1;
+            }
+            m.setVerticesData('color', colors, false, 4);
+            // Replace material with vertex-color StandardMaterial so the
+            // colour we just wrote actually shows up.
+            const mat = new StandardMaterial(`boneColor_${m.name}`, scene);
+            mat.disableLighting = true;
+            mat.emissiveColor = new Color3(1, 1, 1);
+            // Vertex colors are picked up automatically when present.
+            m.material = mat;
+          }
+        }
+
+        if (wireframe) {
+          const flat = new StandardMaterial('flatWire', scene);
+          flat.disableLighting = true;
+          flat.emissiveColor = new Color3(1, 1, 1);
+          flat.wireframe = true;
+          flat.backFaceCulling = false;
+          for (const m of scene.meshes) {
+            if (m === grid) continue;
+            if (m.material != null) m.material = flat;
+          }
+        }
+
+        if (noCull) {
+          for (const m of scene.meshes) {
+            if (m === grid) continue;
+            if (m.material != null) m.material.backFaceCulling = false;
+          }
+        }
+
+        if (invertY) {
+          for (const m of scene.meshes) {
+            if (m === grid) continue;
+            const positions = m.getVerticesData('position');
+            if (positions == null) continue;
+            const flipped = new Float32Array(positions.length);
+            for (let i = 0; i < positions.length; i += 3) {
+              flipped[i] = positions[i];
+              flipped[i + 1] = -positions[i + 1];
+              flipped[i + 2] = positions[i + 2];
+            }
+            m.updateVerticesData('position', flipped);
+          }
+        }
+
         setStatus([
           'babylon-vrm',
           `meta:     ${vrm.meta?.metaVersion ?? 'none'}`,
@@ -141,7 +331,7 @@
           scene,
           '../../three-vrm-animation/examples/models/test.vrma',
         );
-        if (vrmAnims.length > 0) {
+        if (vrmAnims.length > 0 && !noAnim) {
           const handle = createVRMAnimationGroup(vrmAnims[0], vrm, scene, { name: 'vrma' });
           // Sync playback start with the three-side iframe by waiting
           // until `Date.now()` crosses a 5-second boundary. Both demos
@@ -161,10 +351,88 @@
 
         scene.onBeforeRenderObservable.add(() => {
           const dt = engine.getDeltaTime() / 1000;
-          vrm.update(dt);
-          nodeConstraintManager?.update();
+          if (!noVrmUpdate) vrm.update(dt);
+          if (!noConstraint) nodeConstraintManager?.update();
           springBoneManager?.update(dt);
         });
+
+        if (showBones) {
+          // Build a bone overlay that *follows the animation*. We
+          // collect every (parent, child) bone pair once, then re-fill
+          // the line buffers each frame from the bones' current world
+          // positions. `MeshBuilder.CreateLineSystem` with
+          // `updatable: true` plus the `instance` shorthand lets us
+          // patch the existing GPU buffer in place without allocating.
+          const B = window.BABYLON;
+          const bonePairs = []; // { parent: TransformNode, child: TransformNode }
+          for (const sk of scene.skeletons) {
+            for (const bone of sk.bones) {
+              const tn = bone.getTransformNode?.();
+              if (tn == null) continue;
+              const parent = bone.getParent?.();
+              const ptn = parent?.getTransformNode?.();
+              bonePairs.push({ parent: ptn ?? null, child: tn });
+            }
+          }
+          // Initial point arrays (placeholders; will be overwritten).
+          const linePts = bonePairs.map(() => [new Vector3(), new Vector3()]);
+          const dotPts = [];
+          // 3 cross segments per bone
+          for (const _ of bonePairs) {
+            dotPts.push([new Vector3(), new Vector3()]);
+            dotPts.push([new Vector3(), new Vector3()]);
+            dotPts.push([new Vector3(), new Vector3()]);
+          }
+          const lines = B.MeshBuilder.CreateLineSystem(
+            'boneLines',
+            { lines: linePts, updatable: true },
+            scene,
+          );
+          lines.color = new Color3(0.2, 1, 0.4);
+          const dots = B.MeshBuilder.CreateLineSystem(
+            'boneDots',
+            { lines: dotPts, updatable: true },
+            scene,
+          );
+          dots.color = new Color3(1, 0.4, 0.2);
+          // Render after avatar so bones overlay on top.
+          lines.renderingGroupId = 1;
+          dots.renderingGroupId = 1;
+
+          // Per-frame: rewrite the buffers from current bone world
+          // positions. We rebuild the same shape arrays and pass them
+          // back via the `instance` field — Babylon copies them into
+          // the existing GPU buffer without re-allocating.
+          const r = 0.012;
+          scene.onBeforeRenderObservable.add(() => {
+            for (let i = 0; i < bonePairs.length; i++) {
+              const { parent, child } = bonePairs[i];
+              child.computeWorldMatrix(true);
+              const cp = child.getAbsolutePosition();
+              let pp;
+              if (parent != null) {
+                parent.computeWorldMatrix(true);
+                pp = parent.getAbsolutePosition();
+              } else {
+                pp = cp;
+              }
+              const seg = linePts[i];
+              seg[0].copyFromFloats(pp.x, pp.y, pp.z);
+              seg[1].copyFromFloats(cp.x, cp.y, cp.z);
+              const xseg = dotPts[i*3];
+              xseg[0].copyFromFloats(cp.x - r, cp.y, cp.z);
+              xseg[1].copyFromFloats(cp.x + r, cp.y, cp.z);
+              const yseg = dotPts[i*3 + 1];
+              yseg[0].copyFromFloats(cp.x, cp.y - r, cp.z);
+              yseg[1].copyFromFloats(cp.x, cp.y + r, cp.z);
+              const zseg = dotPts[i*3 + 2];
+              zseg[0].copyFromFloats(cp.x, cp.y, cp.z - r);
+              zseg[1].copyFromFloats(cp.x, cp.y, cp.z + r);
+            }
+            B.MeshBuilder.CreateLineSystem('boneLines', { lines: linePts, instance: lines }, scene);
+            B.MeshBuilder.CreateLineSystem('boneDots',  { lines: dotPts,  instance: dots  }, scene);
+          });
+        }
       } catch (err) {
         setStatus('error: ' + (err?.message ?? err));
         console.error(err);

@@ -55,7 +55,19 @@ export class VRMSpringBoneJoint {
   public setInitState(): void {
     this.bone.computeWorldMatrix(true);
 
-    const q = this.bone.rotationQuaternion ?? this.bone.rotation.toQuaternion();
+    // The bone's rotationQuaternion may have been left in a degenerate
+    // state by an earlier loader pass (e.g. another joint chain in the
+    // same VRM that already poisoned the TransformNode). If we capture
+    // a NaN-tainted quaternion here it propagates into the joint's
+    // `_initialLocalMatrix` permanently, which then re-poisons the TN
+    // every `update()` via the `bone.rotationQuaternion = …` write.
+    // Defensively snap to identity so the rest pose is well-formed.
+    let q = this.bone.rotationQuaternion ?? this.bone.rotation.toQuaternion();
+    if (!Number.isFinite(q.x + q.y + q.z + q.w)) {
+      const fix = Quaternion.Identity();
+      this.bone.rotationQuaternion = fix;
+      q = fix;
+    }
     Matrix.ComposeToRef(this.bone.scaling, q, this.bone.position, this._initialLocalMatrix);
     this._initialLocalRotation.copyFrom(q);
 
@@ -135,7 +147,17 @@ export class VRMSpringBoneJoint {
 
     // ─── Re-normalize so the tail keeps the rest bone length ───────
     _v3BonePos.copyFrom(this.bone.getAbsolutePosition());
-    _nextTail.subtractInPlace(_v3BonePos).normalize().scaleInPlace(this._worldSpaceBoneLength).addInPlace(_v3BonePos);
+    _nextTail.subtractInPlace(_v3BonePos);
+    // Guard against `_nextTail === _v3BonePos` (length 0) and any NaN
+    // that may have crept in through a degenerate parent transform —
+    // either case would normalize to (0/0, …) = NaN, then propagate
+    // through `setFromUnitVectorsToRef` and `bone.rotationQuaternion`
+    // back into the TransformNode. Once the TN holds NaN, every
+    // subsequent `Skeleton.prepare()` re-reads NaN and the GPU bone
+    // texture stays poisoned for the rest of the session.
+    const nextTailLen = _nextTail.length();
+    if (!Number.isFinite(nextTailLen) || nextTailLen < 1e-12) return;
+    _nextTail.scaleInPlace(this._worldSpaceBoneLength / nextTailLen).addInPlace(_v3BonePos);
 
     // ─── Collision ──────────────────────────────────────────────────
     this._collide(_nextTail, _v3BonePos);
@@ -162,7 +184,13 @@ export class VRMSpringBoneJoint {
     // `applyMatrix4` exactly — it accounts for the translation column.
     _v3B.copyFrom(_nextTail);
     Vector3.TransformCoordinatesToRef(_v3B, _matInitialLocalInv, _v3B);
-    _v3B.normalize();
+    const localTailLen = _v3B.length();
+    // Same NaN/zero-length guard as above — this is the second of two
+    // normalizations whose denominator can hit zero on degenerate
+    // joints (e.g. constraint-helper bones whose immediate child is
+    // co-located after the inverse transform).
+    if (!Number.isFinite(localTailLen) || localTailLen < 1e-12) return;
+    _v3B.scaleInPlace(1 / localTailLen);
 
     setFromUnitVectorsToRef(this._boneAxis, _v3B, _quatTmp);
     this._initialLocalRotation.multiplyToRef(_quatTmp, _quatTmp);

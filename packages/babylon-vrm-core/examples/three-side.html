@@ -97,6 +97,22 @@
       let springBoneManager = null;
       let mixerActive = false;
 
+      // Debug toggles, mirrored on babylon-side. compare.html
+      // forwards the parent's query string to both iframes so a
+      // single `compare.html?wireframe=1&cull=0` flips both.
+      //   ?wireframe=1 — flat-white wireframe materials.
+      //   ?cull=0      — disable back-face culling.
+      //   ?invertY=1   — flip Y on every mesh's vertex positions.
+      const params = new URLSearchParams(location.search);
+      const wireframe = params.get('wireframe') === '1';
+      const noCull = params.get('cull') === '0';
+      const invertY = params.get('invertY') === '1';
+      const noAnim = params.get('noAnim') === '1';
+      const noMorph = params.get('noMorph') === '1';
+      const noSkin = params.get('noSkin') === '1';
+      const showBones = params.get('showBones') === '1';
+      const colorByBone = params.get('colorByBone') === '1';
+
       try {
         setStatus('loading VRM…');
         const gltf = await loader.loadAsync('../../three-vrm-animation/examples/models/VRM1_Constraint_Twist_Sample.vrm');
@@ -105,13 +121,111 @@
         nodeConstraintManager = gltf.userData.vrmNodeConstraintManager ?? null;
         springBoneManager = gltf.userData.vrmSpringBoneManager ?? null;
 
+        if (wireframe) {
+          const flat = new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true });
+          gltf.scene.traverse((obj) => {
+            if (obj.isMesh || obj.isSkinnedMesh) {
+              obj.material = flat;
+            }
+          });
+        }
+
+        if (noCull) {
+          gltf.scene.traverse((obj) => {
+            if (obj.isMesh || obj.isSkinnedMesh) {
+              const ms = Array.isArray(obj.material) ? obj.material : [obj.material];
+              for (const m of ms) if (m != null) m.side = THREE.DoubleSide;
+            }
+          });
+        }
+
+        if (invertY) {
+          gltf.scene.traverse((obj) => {
+            if (!(obj.isMesh || obj.isSkinnedMesh) || obj.geometry == null) return;
+            const pos = obj.geometry.getAttribute('position');
+            if (pos == null) return;
+            for (let i = 0; i < pos.count; i++) pos.setY(i, -pos.getY(i));
+            pos.needsUpdate = true;
+            obj.geometry.computeBoundingBox();
+            obj.geometry.computeBoundingSphere();
+          });
+        }
+
+        if (noMorph) {
+          gltf.scene.traverse((obj) => {
+            if ((obj.isMesh || obj.isSkinnedMesh) && obj.morphTargetInfluences != null) {
+              for (let i = 0; i < obj.morphTargetInfluences.length; i++) {
+                obj.morphTargetInfluences[i] = 0;
+              }
+            }
+          });
+        }
+
+        if (noSkin) {
+          gltf.scene.traverse((obj) => {
+            if (obj.isSkinnedMesh) obj.skeleton = null;
+          });
+        }
+
+        if (colorByBone) {
+          gltf.scene.traverse((obj) => {
+            if (!obj.isSkinnedMesh) return;
+            const skinIdx = obj.geometry.getAttribute('skinIndex');
+            const skinWt = obj.geometry.getAttribute('skinWeight');
+            if (skinIdx == null || skinWt == null) return;
+            const numV = skinIdx.count;
+            const colors = new Float32Array(numV * 3);
+            for (let v = 0; v < numV; v++) {
+              let bestI = 0, bestW = -1;
+              for (let k = 0; k < 4; k++) {
+                const wk = skinWt.array[v*4+k];
+                if (wk > bestW) { bestW = wk; bestI = skinIdx.array[v*4+k]; }
+              }
+              const h = ((bestI * 0.6180339887) % 1);
+              const s = 0.7, l = 0.55;
+              const c = (1 - Math.abs(2*l - 1)) * s;
+              const x = c * (1 - Math.abs(((h * 6) % 2) - 1));
+              const mlt = l - c/2;
+              let r=0, g=0, b=0;
+              const seg = Math.floor(h * 6);
+              if (seg === 0) { r=c; g=x; }
+              else if (seg === 1) { r=x; g=c; }
+              else if (seg === 2) { g=c; b=x; }
+              else if (seg === 3) { g=x; b=c; }
+              else if (seg === 4) { r=x; b=c; }
+              else { r=c; b=x; }
+              colors[v*3]   = r + mlt;
+              colors[v*3+1] = g + mlt;
+              colors[v*3+2] = b + mlt;
+            }
+            obj.geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            obj.material = new THREE.MeshBasicMaterial({ vertexColors: true });
+          });
+        }
+
+        if (showBones) {
+          // Drop a SkeletonHelper for every skinned mesh — three's
+          // built-in equivalent of babylon-side's bone overlay.
+          const seen = new Set();
+          gltf.scene.traverse((obj) => {
+            if (obj.isSkinnedMesh && obj.skeleton && !seen.has(obj.skeleton)) {
+              seen.add(obj.skeleton);
+              const helper = new THREE.SkeletonHelper(obj.skeleton.bones[0]?.parent ?? gltf.scene);
+              helper.material.depthTest = false;
+              helper.material.transparent = true;
+              helper.renderOrder = 999;
+              scene.add(helper);
+            }
+          });
+        }
+
         // M3: load and play a .vrma clip on the loaded VRM.
         const animLoader = new GLTFLoader();
         animLoader.register((parser) => new VRMAnimationLoaderPlugin(parser));
         const animGltf = await animLoader.loadAsync('../../three-vrm-animation/examples/models/test.vrma');
         const vrmAnim = animGltf.userData.vrmAnimations?.[0];
         let startAt = null;
-        if (vrmAnim) {
+        if (vrmAnim && !noAnim) {
           const clip = createVRMAnimationClip(vrmAnim, vrmCore);
           mixer = new THREE.AnimationMixer(vrmCore.scene ?? gltf.scene);
           action = mixer.clipAction(clip);
@@ -157,13 +271,7 @@
         if (mixerActive && mixer) mixer.update(dt);
         if (vrmCore) vrmCore.update(dt);
         if (nodeConstraintManager) nodeConstraintManager.update();
-        // Keep the spring-bone manager symmetric with babylon-side:
-        // both engines have it loaded but skip per-frame update for
-        // now so the demos stay visually comparable. Re-enable once
-        // Babylon-side Verlet matches three's reference.
-        if (springBoneManager) {
-          // springBoneManager.update(dt)
-        }
+        if (springBoneManager) springBoneManager.update(dt);
         renderer.render(scene, camera);
       }
       animate();
