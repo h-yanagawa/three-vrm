@@ -723,31 +723,64 @@
           }
         }
         if (flags.showBones) {
-          // One viewer per skeleton, drawn on top of the avatar with
-          // depth test disabled — the analogue of three's
-          // `THREE.SkeletonHelper` lines.
+          // Per-skeleton line system with a head→tail colour ramp:
+          // green at the parent end, blue at the child end. Babylon's
+          // built-in `SkeletonViewer` only supports a single solid
+          // colour, so we walk the bone tree ourselves and rebuild
+          // the line system every frame against the current bone
+          // world matrices.
+          const ROOT = new Color4(0.3, 1.0, 0.3, 1);  // green at the head
+          const TIP = new Color4(0.3, 0.5, 1.0, 1);   // blue at the tail
+          const _v = new Vector3();
+          const buildSegments = (skeleton, mesh) => {
+            const lines = [];
+            const colors = [];
+            const meshWorld = mesh.getWorldMatrix();
+            for (const bone of skeleton.bones) {
+              const linkedNode = bone.getTransformNode?.();
+              if (bone.children == null || bone.children.length === 0) continue;
+              const headPos = linkedNode != null
+                ? linkedNode.getAbsolutePosition().clone()
+                : Vector3.TransformCoordinates(bone.getPosition('LOCAL', mesh), meshWorld);
+              for (const child of bone.children) {
+                const childNode = child.getTransformNode?.();
+                const tailPos = childNode != null
+                  ? childNode.getAbsolutePosition().clone()
+                  : Vector3.TransformCoordinates(child.getPosition('LOCAL', mesh), meshWorld);
+                lines.push([headPos, tailPos]);
+                colors.push([ROOT, TIP]);
+              }
+            }
+            return { lines, colors };
+          };
+
           const seen = new Set();
           for (const m of scene.meshes) {
             const sk = m.skeleton;
             if (sk == null || seen.has(sk)) continue;
             seen.add(sk);
-            const viewer = new SkeletonViewer(
-              sk,
-              m,
-              scene,
-              true,
-              3,
-              { displayMode: SkeletonViewer.DISPLAY_LINES },
-            );
-            viewer.isEnabled = true;
-            viewer.color = new Color3(0.3, 1.0, 0.3); // bright green like three's helper
-            const dbg = viewer.debugMesh;
-            if (dbg != null) {
-              dbg.renderingGroupId = 3;
-              if (dbg.material != null) {
-                dbg.material.disableDepthWrite = true;
+            let lineMesh = null;
+            scene.onBeforeRenderObservable.add(() => {
+              const { lines, colors } = buildSegments(sk, m);
+              if (lines.length === 0) return;
+              if (lineMesh == null) {
+                lineMesh = MeshBuilder.CreateLineSystem(
+                  `boneViewer_${sk.name ?? sk.uniqueId}`,
+                  { lines, colors, updatable: true, instance: null },
+                  scene,
+                );
+                lineMesh.renderingGroupId = 3;
+                if (lineMesh.material != null) {
+                  lineMesh.material.disableDepthWrite = true;
+                }
+              } else {
+                MeshBuilder.CreateLineSystem(
+                  '',
+                  { lines, colors, updatable: true, instance: lineMesh },
+                  scene,
+                );
               }
-            }
+            });
           }
         }
 
