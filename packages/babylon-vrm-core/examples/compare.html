@@ -392,6 +392,27 @@
       // the module per query.
       globalThis.__three = { scene, camera, renderer, get vrm() { return currentVrm; } };
 
+      // Humanoid bone probe (three side). Returns one entry per
+      // bone in the humanoid rig with current world position.
+      globalThis.__probeHumanoidThree = () => {
+        const v = globalThis.__three?.vrm;
+        const h = v?.humanoid;
+        if (h == null) return { error: 'no humanoid' };
+        const out = [];
+        const tmp = new THREE.Vector3();
+        // VRM 1.0 humanoid bone names
+        const names = Object.keys(h.humanBones ?? {});
+        for (const name of names) {
+          const node = h.getNormalizedBoneNode?.(name) ?? h.humanBones[name]?.node;
+          if (node == null) continue;
+          node.updateWorldMatrix(true, false);
+          tmp.setFromMatrixPosition(node.matrixWorld);
+          out.push({ name, world: [+tmp.x.toFixed(4), +tmp.y.toFixed(4), +tmp.z.toFixed(4)] });
+        }
+        out.sort((a, b) => a.name.localeCompare(b.name));
+        return { count: out.length, bones: out };
+      };
+
       // Spring-bone probe (three side). Returns one entry per joint
       // with the bone name + current world position. Used together
       // with the babylon probe for side-by-side joint diff.
@@ -655,6 +676,24 @@
 
         // Expose handles for devtools / Playwright debugging.
         globalThis.__demo = { engine, scene, vrm, nodeConstraintManager, springBoneManager };
+
+        // Humanoid probe (babylon side). Mirrors __probeHumanoidThree.
+        globalThis.__probeHumanoidBabylon = () => {
+          const h = vrm?.humanoid;
+          if (h == null) return { error: 'no humanoid' };
+          const bones = h.humanBones;
+          if (bones == null) return { error: 'no humanBones' };
+          const out = [];
+          for (const name of Object.keys(bones)) {
+            const node = bones[name]?.node;
+            if (node == null) continue;
+            node.computeWorldMatrix(true);
+            const p = node.getAbsolutePosition();
+            out.push({ name, world: [+p.x.toFixed(4), +p.y.toFixed(4), +p.z.toFixed(4)] });
+          }
+          out.sort((a, b) => a.name.localeCompare(b.name));
+          return { count: out.length, bones: out };
+        };
 
         // Spring-bone probe (babylon side). Mirrors
         // __probeSpringBonesThree. Returns the bone-tree joint list

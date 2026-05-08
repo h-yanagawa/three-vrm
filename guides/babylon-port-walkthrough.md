@@ -1216,3 +1216,40 @@ After the fix the same probe shows all four joints moving in the
   defaults survive.
 - `packages/babylon-vrm-core/examples/compare.html` —
   `__probeSpringBonesThree` / `__probeSpringBonesBabylon` helpers.
+
+## M3.1 — Hips translation retarget scale
+
+The babylon side ran ~0.12 m higher than three from the very first
+animation frame. Root-cause probe (`__probeHumanoidThree` /
+`__probeHumanoidBabylon`) showed every humanoid bone offset by the
+same vertical delta:
+
+```
+hips    Δy=+0.121
+spine   Δy=+0.122
+chest   Δy=+0.123
+head    Δy=+0.123
+```
+
+`noAnim=1` had bone-perfect parity, so the issue was in the .vrma
+playback path, not the VRM rest pose. three-vrm's
+`createVRMAnimationClip` scales the hips translation track by
+`humanoid.normalizedRestPose.hips.position[1] / animation.restHipsPosition.y`
+before binding it to the rig — that retargets an animation authored
+on one model's hip height to the active avatar's hip height. The
+babylon-side `createVRMAnimationGroup` was binding the raw
+translation values, so an animation authored against a taller stand-in
+floated the hips upward.
+
+Fixed by mirroring three's scale step. After the fix the same probe
+shows hips Δy ≈ 3 mm, head Δy ≈ 3 mm, leftFoot Δy ≈ 2 mm — i.e.
+the residual is the expected cross-engine frame-evaluation jitter,
+not a systemic offset.
+
+### Files touched
+
+- `packages/babylon-vrm-animation/src/createVRMAnimationGroup.ts`
+  — apply `humanoidHipsY / animationHipsY` scale to the hips
+  translation track values before adding the Animation to the group.
+- `packages/babylon-vrm-core/examples/compare.html` —
+  `__probeHumanoidThree` / `__probeHumanoidBabylon` debug helpers.

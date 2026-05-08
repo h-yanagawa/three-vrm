@@ -58,10 +58,25 @@ export function createVRMAnimationGroup(
   }
 
   // ── humanoid hips translation ────────────────────────────────
+  // Mirrors three-vrm's `createVRMAnimationClip`: scale the source
+  // hips translation by `humanoidHipsY / animationHipsY` so an
+  // animation authored for one model's hip height retargets to the
+  // current avatar's hip height. Without this scale the babylon
+  // side ran ~12 cm offset on every frame for the dance fixture.
   const hipsTrack = vrmAnim.humanoidTracks.translation.get('hips');
   if (hipsTrack != null) {
     const target = vrm.humanoid?.getNormalizedBoneNode('hips');
     if (target != null) {
+      const animationHipsY = vrmAnim.restHipsPosition?.[1] ?? 1;
+      const humanoidHipsY = vrm.humanoid?.normalizedRestPose?.hips?.position?.[1] ?? animationHipsY;
+      const scale = animationHipsY !== 0 ? humanoidHipsY / animationHipsY : 1;
+
+      const scaledTrack: VRMKeyframeTrack = {
+        times: hipsTrack.times,
+        values: hipsTrack.values.map((v) => v * scale),
+        interpolation: hipsTrack.interpolation,
+      };
+
       const animation = new Animation(
         'vrma_hips_p',
         'position',
@@ -69,7 +84,7 @@ export function createVRMAnimationGroup(
         Animation.ANIMATIONTYPE_VECTOR3,
         Animation.ANIMATIONLOOPMODE_CYCLE,
       );
-      animation.setKeys(buildVector3Keys(hipsTrack));
+      animation.setKeys(buildVector3Keys(scaledTrack));
       group.addTargetedAnimation(animation, target);
     }
   }
