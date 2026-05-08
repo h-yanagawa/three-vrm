@@ -105,13 +105,14 @@ export class MToonMaterial extends ShaderMaterial {
   public mtoonDebugMode: MToonMaterialDebugMode = 'none';
 
   /**
-   * Negate the world-space normal in the vertex shader. Workaround
-   * for a sign mismatch where Babylon's `useRightHandedSystem=true`
-   * glTF import renders VRM 1.0 normals ×−1 vs three-side. Default
-   * true while we investigate the root cause; set false to A/B
-   * compare with the un-negated path.
+   * Negate the world-space normal in the vertex shader. Originally
+   * added as a workaround for a sign mismatch vs three-side, but
+   * later A/B testing showed the un-negated (raw) path actually
+   * matches three-side better visually under the current outline +
+   * lighting setup. Defaults to `false` for that reason; toggle on
+   * for older comparisons or root-cause debugging.
    */
-  public negateNormal = true;
+  public negateNormal = false;
 
   /** Set to true on the cloned outline-pass material. */
   public isOutline = false;

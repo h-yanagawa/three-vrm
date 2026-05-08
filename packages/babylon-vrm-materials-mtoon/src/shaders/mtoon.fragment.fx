@@ -156,6 +156,18 @@ vec3 getDiffuse(vec3 diffuseColor, vec3 shadeColor, float shading, vec3 lightCol
 }
 
 void main() {
+#ifdef OUTLINE
+  // Outline pass: cull front faces in the fragment stage. We can't
+  // rely on Babylon's `sideOrientation = ClockWiseSideOrientation`
+  // for the cloned outline mesh — under `useRightHandedSystem=true`
+  // the property reads back as `null` after assignment, leaving GL
+  // with the scene-default winding and rendering both faces. Using
+  // `gl_FrontFacing` here side-steps that entirely: the cloned mesh
+  // shares geometry with the host, so its front faces are the ones
+  // we want to drop, leaving only the back-face silhouette ring.
+  if (gl_FrontFacing) discard;
+#endif
+
   // ─── UV / UV-animation ─────────────────────────────────────────
   vec2 uv = vec2(0.5);
 #ifdef MTOON_USE_UV

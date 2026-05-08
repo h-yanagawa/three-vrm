@@ -1,4 +1,5 @@
-import { Color3, Material, Mesh, Scene } from '@babylonjs/core';
+import { Color3, Mesh, Scene } from '@babylonjs/core';
+import type { Material } from '@babylonjs/core';
 import type { AbstractMesh, BaseTexture, IDisposable } from '@babylonjs/core';
 import type { IGLTFLoaderExtension } from '@babylonjs/loaders/glTF/glTFFileLoader';
 import type { GLTFLoader } from '@babylonjs/loaders/glTF/2.0/glTFLoader';
@@ -137,17 +138,14 @@ export class MToonMaterialLoaderExtension implements IGLTFLoaderExtension, IDisp
     const outlineMat = mtoon.clone(`${mtoon.name}_outline`) as MToonMaterial | null;
     if (outlineMat == null) return;
     outlineMat.isOutline = true;
-    // Render only the back faces of the outline-clone mesh — that's
-    // what produces the silhouette ring. Babylon's
-    // `sideOrientation = ClockWiseSideOrientation` flips the winding
-    // for this material, so what GL treats as "front face" maps to
-    // the cloned mesh's *back* triangles. We then enable
-    // backFaceCulling so the (now) front-facing pass culls and only
-    // the desired back-pass survives. Leaving culling off here
-    // renders both passes and the dark outline color floods the
-    // entire silhouette (visually identical to the body).
-    outlineMat.sideOrientation = Material.ClockWiseSideOrientation;
-    outlineMat.backFaceCulling = true;
+    // Back-face-only rendering for the outline silhouette is handled
+    // inside the fragment shader via `if (gl_FrontFacing) discard`
+    // (see `OUTLINE` block in mtoon.fragment.fx). Babylon's
+    // `sideOrientation` setter does not stick on cloned ShaderMaterial
+    // instances under `useRightHandedSystem=true` — readback is null
+    // and both faces render. We therefore disable GL backface culling
+    // and let the shader-side discard do the work.
+    outlineMat.backFaceCulling = false;
     outline.material = outlineMat;
     outline.skeleton = host.skeleton;
     outline.morphTargetManager = host.morphTargetManager;

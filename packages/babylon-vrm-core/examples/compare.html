@@ -87,7 +87,9 @@
         <label><input type="checkbox" id="unlit" />unlit</label>
         <label><input type="checkbox" id="dbgNormal" />dbg normal</label>
         <label><input type="checkbox" id="dbgShade" />dbg lit/shade (babylon)</label>
-        <label><input type="checkbox" id="rawNormal" />raw normal (babylon, no negate)</label>
+        <label><input type="checkbox" id="negateNormal" />negate normal (babylon)</label>
+        <label><input type="checkbox" id="hideOutline" />hide outline (babylon)</label>
+        <label><input type="checkbox" id="solidOutline" />solid outline (babylon, debug)</label>
       </div>
       <div class="pane">
         <canvas id="threeCanvas"></canvas>
@@ -115,7 +117,9 @@
         { id: 'unlit', param: 'unlit', whenOn: '1' },
         { id: 'dbgNormal', param: 'dbgNormal', whenOn: '1' },
         { id: 'dbgShade', param: 'dbgShade', whenOn: '1' },
-        { id: 'rawNormal', param: 'rawNormal', whenOn: '1' },
+        { id: 'negateNormal', param: 'negateNormal', whenOn: '1' },
+        { id: 'hideOutline', param: 'hideOutline', whenOn: '1' },
+        { id: 'solidOutline', param: 'solidOutline', whenOn: '1' },
       ];
       const initial = new URLSearchParams(location.search);
       for (const f of flags) {
@@ -147,7 +151,9 @@
         unlit: params.get('unlit') === '1',
         dbgNormal: params.get('dbgNormal') === '1',
         dbgShade: params.get('dbgShade') === '1',
-        rawNormal: params.get('rawNormal') === '1',
+        negateNormal: params.get('negateNormal') === '1',
+        hideOutline: params.get('hideOutline') === '1',
+        solidOutline: params.get('solidOutline') === '1',
       };
     </script>
 
@@ -484,12 +490,31 @@
             }
           }
         }
-        // Toolbar checkbox `rawNormal` disables the negate-normal
-        // workaround; default = hack-on (matches three-side parity).
+        // Toolbar checkbox `negateNormal` enables the normal-sign
+        // workaround. Default = OFF (raw vertex normal) which under
+        // current investigation actually matches three-side better.
         for (const mat of scene.materials) {
           if (mat.constructor.name === 'MToonMaterial') {
-            mat.negateNormal = !flags.rawNormal;
+            mat.negateNormal = flags.negateNormal;
             mat.markAsDirty?.(1);
+          }
+        }
+        // Outline visibility / debug-color toggles. The outline pass
+        // is implemented as cloned meshes named `*_outline` with
+        // `material.isOutline = true`.
+        if (flags.hideOutline || flags.solidOutline) {
+          for (const m of scene.meshes) {
+            if (!m.name?.includes('_outline')) continue;
+            if (flags.hideOutline) m.isVisible = false;
+          }
+        }
+        if (flags.solidOutline) {
+          for (const mat of scene.materials) {
+            if (mat.constructor.name === 'MToonMaterial' && mat.isOutline) {
+              mat.outlineColorFactor = new Color3(1, 0, 0);
+              mat.outlineLightingMixFactor = 0;
+              mat.markAsDirty?.(1);
+            }
           }
         }
         if (flags.noBoneTexture) {

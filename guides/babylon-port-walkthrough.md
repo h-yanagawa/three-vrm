@@ -1070,3 +1070,61 @@ white. The investigation peeled off four independent issues.
   three-side `__three` global.
 - `packages/babylon-vrm-core/examples/vite.config.js` —
   `handleHotUpdate` for shader files.
+
+## M6.4 — Outline pass (gl_FrontFacing cull) + debug toggles
+
+The outline pass was re-enabled. The M6.3 cloned-mesh approach did
+attach the outline mesh but Babylon's `Material.sideOrientation =
+ClockWiseSideOrientation` setter doesn't stick on a cloned
+`ShaderMaterial` under `useRightHandedSystem=true` — probe-confirmed:
+the property reads back as `null` after assignment, so GL falls
+back to the scene-default winding and both faces draw with the dark
+`outlineColorFactor`, flooding the silhouette.
+
+Switched to a shader-driven cull instead: `mtoon.fragment.fx` now
+opens with
+
+```glsl
+#ifdef OUTLINE
+if (gl_FrontFacing) discard;
+#endif
+```
+
+The cloned outline mesh shares geometry with the host so its
+front-face triangles are exactly the ones we want to drop. This
+removes the dependency on Babylon's `sideOrientation` plumbing
+entirely. `MToonMaterialLoaderExtension._maybeAttachOutline` now
+sets `outlineMat.backFaceCulling = false` (so back faces survive)
+and skips `sideOrientation` setup.
+
+While here, A/B testing of `MToonMaterial.negateNormal` showed the
+**un-negated** path actually matches three-side better visually
+under the now-correct outline + lighting setup. We flipped the
+default to `false` and renamed the demo toggle from `rawNormal`
+(opt-in raw) to `negateNormal` (opt-in hack), so the unchecked
+toolbar state lands on the visually-correct configuration. The hack
+remains available for ongoing root-cause investigation.
+
+### compare.html demo toggles
+
+- `hide outline (babylon)` — sets `mesh.isVisible=false` on every
+  `*_outline` clone.
+- `solid outline (babylon, debug)` — repaints every outline
+  material with `outlineColorFactor=(1,0,0)` and
+  `outlineLightingMixFactor=0`, so the silhouette ring shows up
+  bright red against the body. Quick visual confirmation that the
+  cull is actually clipping front faces and only the ring survives.
+- `negate normal (babylon)` — opt-in toggle for the legacy normal-
+  sign workaround (default off).
+
+### Files touched
+
+- `packages/babylon-vrm-materials-mtoon/src/shaders/mtoon.fragment.fx`
+  — `OUTLINE` block discards `gl_FrontFacing` fragments.
+- `packages/babylon-vrm-materials-mtoon/src/MToonMaterialLoaderExtension.ts`
+  — outline material no longer touches `sideOrientation`; culling
+  off so the shader-side discard runs on both faces.
+- `packages/babylon-vrm-materials-mtoon/src/MToonMaterial.ts` —
+  `negateNormal` default flipped to `false`.
+- `packages/babylon-vrm-core/examples/compare.html` — outline /
+  negate-normal toolbar entries.
