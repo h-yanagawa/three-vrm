@@ -108,6 +108,13 @@
           </select>
         </div>
         <div class="group">
+          <h2>VRMA</h2>
+          <select id="vrmaSelect">
+            <option value="/models/HipHopDancing.vrma">Hip Hop Dancing (Mixamo)</option>
+            <option value="/models/test.vrma">test.vrma (original)</option>
+          </select>
+        </div>
+        <div class="group">
           <h2>General</h2>
           <label><input type="checkbox" id="wireframe" />wireframe</label>
           <label><input type="checkbox" id="cull" />no cull</label>
@@ -169,8 +176,10 @@
         for (const ff of flags) {
           if (document.getElementById(ff.id).checked) out.set(ff.param, ff.whenOn);
         }
-        const sel = document.getElementById('vrmSelect');
-        if (sel?.value) out.set('vrm', sel.value);
+        const vrmSel = document.getElementById('vrmSelect');
+        if (vrmSel?.value) out.set('vrm', vrmSel.value);
+        const vrmaSel = document.getElementById('vrmaSelect');
+        if (vrmaSel?.value) out.set('vrma', vrmaSel.value);
         location.search = out.toString();
       };
       for (const f of flags) {
@@ -178,21 +187,23 @@
         cb.checked = initial.get(f.param) === f.whenOn;
         cb.addEventListener('change', rebuildUrl);
       }
-      // VRM dropdown: pre-select from URL, swap by reload on change.
-      const vrmSelectEl = document.getElementById('vrmSelect');
-      const vrmFromUrl = initial.get('vrm');
-      if (vrmFromUrl != null) {
-        // Add the option if it's not already in the list (e.g. an
-        // arbitrary URL pasted in by hand).
-        if (![...vrmSelectEl.options].some((o) => o.value === vrmFromUrl)) {
-          const opt = document.createElement('option');
-          opt.value = vrmFromUrl;
-          opt.textContent = `(custom) ${vrmFromUrl}`;
-          vrmSelectEl.appendChild(opt);
+      // VRM / VRMA dropdowns: pre-select from URL, swap by reload on change.
+      const wireSelect = (selectId, urlParam) => {
+        const el = document.getElementById(selectId);
+        const fromUrl = initial.get(urlParam);
+        if (fromUrl != null) {
+          if (![...el.options].some((o) => o.value === fromUrl)) {
+            const opt = document.createElement('option');
+            opt.value = fromUrl;
+            opt.textContent = `(custom) ${fromUrl}`;
+            el.appendChild(opt);
+          }
+          el.value = fromUrl;
         }
-        vrmSelectEl.value = vrmFromUrl;
-      }
-      vrmSelectEl.addEventListener('change', rebuildUrl);
+        el.addEventListener('change', rebuildUrl);
+      };
+      wireSelect('vrmSelect', 'vrm');
+      wireSelect('vrmaSelect', 'vrma');
       // Expose a tiny helper so the side scripts can read flags
       // without having to URLSearchParams-parse on their own.
       const params = new URLSearchParams(location.search);
@@ -212,6 +223,7 @@
         hideOutline: params.get('hideOutline') === '1',
         solidOutline: params.get('solidOutline') === '1',
         vrmUrl: params.get('vrm') ?? '/models/VRM1_Constraint_Twist_Sample.vrm',
+        vrmaUrl: params.get('vrma') ?? '/models/HipHopDancing.vrma',
       };
     </script>
 
@@ -412,7 +424,7 @@
 
         const animLoader = new GLTFLoader();
         animLoader.register((parser) => new VRMAnimationLoaderPlugin(parser));
-        const animGltf = await animLoader.loadAsync('/models/HipHopDancing.vrma');
+        const animGltf = await animLoader.loadAsync(flags.vrmaUrl);
         const vrmAnim = animGltf.userData.vrmAnimations?.[0];
         let startAt = null;
         if (vrmAnim && !flags.noAnim && currentVrm) {
@@ -717,7 +729,7 @@
           `meshes:   ${vrm.meshes.length}`,
         ]);
 
-        const vrmAnims = await loadVrmAnimationAsync(scene, '/models/HipHopDancing.vrma');
+        const vrmAnims = await loadVrmAnimationAsync(scene, flags.vrmaUrl);
         if (vrmAnims.length > 0 && !flags.noAnim) {
           const handle = createVRMAnimationGroup(vrmAnims[0], vrm, scene, { name: 'vrma' });
           const startAt = Math.ceil(Date.now() / 5000) * 5000;

@@ -1280,3 +1280,9 @@ Sidebar groups:
 Both side scripts now read `flags.vrmUrl` instead of hard-coded
 paths, so swapping the dropdown reloads the page with the new
 fixture.
+
+A second dropdown (**VRMA**) was added next to the VRM picker so
+the test harness flips between the Mixamo Hip-Hop dance and the
+shorter `test.vrma` fixture without editing source. Both pickers
+share the `wireSelect(selectId, urlParam)` helper that adds custom
+URLs as `(custom) …` options on first encounter.
