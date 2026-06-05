@@ -1,0 +1,3 @@
+[submodule "third_party/vrm-specification"]
+	path = third_party/vrm-specification
+	url = https://github.com/vrm-c/vrm-specification.git

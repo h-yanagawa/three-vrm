@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>babylon-vrm-core — basic VRM load</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <style>
+      body {
+        margin: 0;
+      }
+      canvas#renderCanvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+      }
+      #status {
+        position: fixed;
+        top: 8px;
+        left: 8px;
+        font: 12px/1.4 monospace;
+        background: rgba(0, 0, 0, 0.6);
+        color: #fff;
+        padding: 6px 10px;
+        border-radius: 4px;
+        white-space: pre;
+        pointer-events: none;
+      }
+    </style>
+
+    <!--
+      Load Babylon as UMD bundles. ESM via esm.sh proved unreliable
+      because the loader plugin registration runs on a different module
+      identity from the one used by the runtime, so .glb scenes fail.
+      The UMD bundles share a single `window.BABYLON` global and
+      register the glTF plugin as a side-effect of the second script.
+    -->
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.js"></script>
+  </head>
+
+  <body>
+    <canvas id="renderCanvas"></canvas>
+    <div id="status">loading…</div>
+
+    <script type="importmap">
+      {
+        "imports": {
+          "@babylonjs/core": "./babylon-shim.js?v=m3",
+          "@babylonjs/loaders/glTF/2.0/glTFLoader": "./babylon-loaders-shim.js?v=m3",
+          "@babylonjs/loaders/glTF/2.0/glTFLoaderInterfaces": "./babylon-loaders-shim.js?v=m3",
+          "@babylonjs/loaders/glTF/2.0/glTFLoaderExtensionRegistry": "./babylon-loaders-shim.js?v=m3",
+          "@babylonjs/loaders/glTF/glTFFileLoader": "./babylon-loaders-shim.js?v=m3",
+          "@h-yanagawa/babylon-vrm-core": "../lib/babylon-vrm-core.module.js"
+        }
+      }
+    </script>
+
+    <script type="module">
+      import { ArcRotateCamera, Color3, Color4, Engine, HemisphericLight, Scene, Vector3 } from '@babylonjs/core';
+      import { loadVrmAsync } from '@h-yanagawa/babylon-vrm-core';
+
+      const status = document.getElementById('status');
+      function log(text) {
+        status.textContent = text;
+        console.log(text);
+      }
+
+      const canvas = document.getElementById('renderCanvas');
+      const engine = new Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true });
+      const scene = new Scene(engine);
+      scene.clearColor = new Color4(0.1, 0.1, 0.12, 1);
+
+      const camera = new ArcRotateCamera('cam', Math.PI / 2, Math.PI / 2.4, 3, new Vector3(0, 1, 0), scene);
+      camera.attachControl(canvas, true);
+      camera.wheelPrecision = 100;
+      camera.lowerRadiusLimit = 0.5;
+      camera.upperRadiusLimit = 8;
+
+      const hemi = new HemisphericLight('hemi', new Vector3(0, 1, 0), scene);
+      hemi.intensity = 1.2;
+      hemi.diffuse = new Color3(1, 1, 1);
+
+      try {
+        log('loading VRM…');
+        const vrm = await loadVrmAsync(
+          scene,
+          // The fork ships sample VRMs under three-vrm-animation/examples/.
+          '../../three-vrm-animation/examples/models/VRM1_Constraint_Twist_Sample.vrm',
+        );
+
+        log(
+          [
+            'VRM loaded',
+            `meta:     ${vrm.meta?.metaVersion ?? 'none'}`,
+            `humanoid: ${vrm.humanoid ? 'ok' : 'none'}`,
+            `meshes:   ${vrm.meshes.length}`,
+          ].join('\n'),
+        );
+
+        scene.onBeforeRenderObservable.add(() => {
+          vrm.update(engine.getDeltaTime() / 1000);
+        });
+      } catch (err) {
+        log('error: ' + (err?.message ?? err));
+        console.error(err);
+      }
+
+      engine.runRenderLoop(() => scene.render());
+      window.addEventListener('resize', () => engine.resize());
+    </script>
+  </body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "declaration": true,
+    "declarationDir": "./types",
+    "emitDeclarationOnly": true,
+    "module": "esnext"
+  },
+  "exclude": [
+    "**/tests/**"
+  ]
+}

@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>three-vrm vs babylon-vrm — humanoid side-by-side</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #111;
+        color: #eee;
+        font: 13px/1.4 system-ui, sans-serif;
+        overflow: hidden;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 220px 1fr 1fr;
+        grid-template-rows: 28px 1fr;
+        height: 100vh;
+        gap: 1px;
+        background: #444;
+      }
+      .header {
+        background: #222;
+        padding: 6px 12px;
+        font-weight: 600;
+      }
+      .sidebar {
+        background: #1a1a1a;
+        padding: 10px 12px;
+        grid-row: 1 / span 2;
+        font: 12px/1.4 system-ui, sans-serif;
+        color: #ddd;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .sidebar h2 {
+        margin: 0 0 4px;
+        font: 600 11px/1.2 system-ui, sans-serif;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: #999;
+      }
+      .sidebar select {
+        width: 100%;
+        background: #2a2a2a;
+        color: #eee;
+        border: 1px solid #444;
+        border-radius: 3px;
+        padding: 4px 6px;
+        font: 12px system-ui, sans-serif;
+      }
+      .sidebar label {
+        cursor: pointer;
+        user-select: none;
+        display: block;
+        padding: 2px 0;
+      }
+      .sidebar input {
+        margin-right: 6px;
+        vertical-align: middle;
+      }
+      .sidebar .group {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .pane {
+        position: relative;
+        background: #111;
+        overflow: hidden;
+      }
+      .pane canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      .status {
+        position: absolute;
+        top: 8px;
+        left: 8px;
+        font: 11px/1.4 monospace;
+        background: rgba(0, 0, 0, 0.6);
+        color: #fff;
+        padding: 4px 8px;
+        border-radius: 4px;
+        white-space: pre;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="grid">
+      <aside class="sidebar">
+        <div class="group">
+          <h2>VRM</h2>
+          <select id="vrmSelect">
+            <option value="/models/VRM1_Constraint_Twist_Sample.vrm">Twist sample (VRM 1.0)</option>
+            <option value="/spec-samples/Seed-san/vrm/Seed-san.vrm">Seed-san</option>
+            <option value="/spec-samples/VRMC_materials_mtoon_UV_Animation_Test/vrm/VRMC_materials_mtoon_UV_Animation_Test.vrm">UV anim test</option>
+            <option value="/spec-samples/VRMC_vrm_expressions_isBinary_Overrides/vrm/VRMC_vrm_expressions_isBinary_Overrides.vrm">Expressions (overrides)</option>
+            <option value="/spec-samples/VRMC_vrm_expressions_isBinary_Overridden/vrm/VRMC_vrm_expressions_isBinary_Overridden.vrm">Expressions (overridden)</option>
+          </select>
+        </div>
+        <div class="group">
+          <h2>VRMA</h2>
+          <select id="vrmaSelect">
+            <option value="/models/HipHopDancing.vrma">Hip Hop Dancing (Mixamo)</option>
+            <option value="/models/test.vrma">test.vrma (original)</option>
+          </select>
+        </div>
+        <div class="group">
+          <h2>General</h2>
+          <label><input type="checkbox" id="wireframe" />wireframe</label>
+          <label><input type="checkbox" id="cull" />no cull</label>
+          <label><input type="checkbox" id="noAnim" />no anim</label>
+          <label><input type="checkbox" id="noSkin" />no skin</label>
+          <label><input type="checkbox" id="showBones" />show bones</label>
+          <label><input type="checkbox" id="colorByBone" />color by bone</label>
+        </div>
+        <div class="group">
+          <h2>Material debug</h2>
+          <label><input type="checkbox" id="unlit" />unlit</label>
+          <label><input type="checkbox" id="dbgNormal" />dbg normal</label>
+          <label><input type="checkbox" id="dbgShade" />dbg lit/shade</label>
+        </div>
+        <div class="group">
+          <h2>Babylon-only</h2>
+          <label><input type="checkbox" id="noBoneTexture" />no bone texture</label>
+          <label><input type="checkbox" id="noConstraint" />no constraint</label>
+          <label><input type="checkbox" id="negateNormal" />negate normal</label>
+          <label><input type="checkbox" id="hideOutline" />hide outline</label>
+          <label><input type="checkbox" id="solidOutline" />solid outline (debug)</label>
+        </div>
+      </aside>
+      <div class="header">three.js + @pixiv/three-vrm</div>
+      <div class="header">Babylon.js + @h-yanagawa/babylon-vrm</div>
+      <div class="pane">
+        <canvas id="threeCanvas"></canvas>
+        <div id="threeStatus" class="status">three: loading…</div>
+      </div>
+      <div class="pane">
+        <canvas id="babylonCanvas"></canvas>
+        <div id="babylonStatus" class="status">babylon: loading…</div>
+      </div>
+    </div>
+
+    <script type="module">
+      // Same toolbar / URL-flag plumbing as the iframe version, but
+      // the flags now live in `globalThis.__demoFlags` so the two
+      // module-scope demo scripts can read them.
+      const flags = [
+        { id: 'wireframe', param: 'wireframe', whenOn: '1' },
+        { id: 'cull', param: 'cull', whenOn: '0' },
+        { id: 'noAnim', param: 'noAnim', whenOn: '1' },
+        { id: 'noSkin', param: 'noSkin', whenOn: '1' },
+        { id: 'showBones', param: 'showBones', whenOn: '1' },
+        { id: 'colorByBone', param: 'colorByBone', whenOn: '1' },
+        { id: 'noBoneTexture', param: 'noBoneTexture', whenOn: '1' },
+        { id: 'noConstraint', param: 'noConstraint', whenOn: '1' },
+        { id: 'unlit', param: 'unlit', whenOn: '1' },
+        { id: 'dbgNormal', param: 'dbgNormal', whenOn: '1' },
+        { id: 'dbgShade', param: 'dbgShade', whenOn: '1' },
+        { id: 'negateNormal', param: 'negateNormal', whenOn: '1' },
+        { id: 'hideOutline', param: 'hideOutline', whenOn: '1' },
+        { id: 'solidOutline', param: 'solidOutline', whenOn: '1' },
+      ];
+      const initial = new URLSearchParams(location.search);
+      const rebuildUrl = () => {
+        const out = new URLSearchParams();
+        for (const ff of flags) {
+          if (document.getElementById(ff.id).checked) out.set(ff.param, ff.whenOn);
+        }
+        const vrmSel = document.getElementById('vrmSelect');
+        if (vrmSel?.value) out.set('vrm', vrmSel.value);
+        const vrmaSel = document.getElementById('vrmaSelect');
+        if (vrmaSel?.value) out.set('vrma', vrmaSel.value);
+        location.search = out.toString();
+      };
+      for (const f of flags) {
+        const cb = document.getElementById(f.id);
+        cb.checked = initial.get(f.param) === f.whenOn;
+        cb.addEventListener('change', rebuildUrl);
+      }
+      // VRM / VRMA dropdowns: pre-select from URL, swap by reload on change.
+      const wireSelect = (selectId, urlParam) => {
+        const el = document.getElementById(selectId);
+        const fromUrl = initial.get(urlParam);
+        if (fromUrl != null) {
+          if (![...el.options].some((o) => o.value === fromUrl)) {
+            const opt = document.createElement('option');
+            opt.value = fromUrl;
+            opt.textContent = `(custom) ${fromUrl}`;
+            el.appendChild(opt);
+          }
+          el.value = fromUrl;
+        }
+        el.addEventListener('change', rebuildUrl);
+      };
+      wireSelect('vrmSelect', 'vrm');
+      wireSelect('vrmaSelect', 'vrma');
+      // Expose a tiny helper so the side scripts can read flags
+      // without having to URLSearchParams-parse on their own.
+      const params = new URLSearchParams(location.search);
+      globalThis.__demoFlags = {
+        wireframe: params.get('wireframe') === '1',
+        noCull: params.get('cull') === '0',
+        noAnim: params.get('noAnim') === '1',
+        noSkin: params.get('noSkin') === '1',
+        showBones: params.get('showBones') === '1',
+        colorByBone: params.get('colorByBone') === '1',
+        noBoneTexture: params.get('noBoneTexture') === '1',
+        noConstraint: params.get('noConstraint') === '1',
+        unlit: params.get('unlit') === '1',
+        dbgNormal: params.get('dbgNormal') === '1',
+        dbgShade: params.get('dbgShade') === '1',
+        negateNormal: params.get('negateNormal') === '1',
+        hideOutline: params.get('hideOutline') === '1',
+        solidOutline: params.get('solidOutline') === '1',
+        vrmUrl: params.get('vrm') ?? '/models/VRM1_Constraint_Twist_Sample.vrm',
+        vrmaUrl: params.get('vrma') ?? '/models/HipHopDancing.vrma',
+      };
+    </script>
+
+    <!-- ───────────────────────── three side ───────────────────────── -->
+    <script type="module">
+      import * as THREE from 'three';
+      import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+      import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+      import { VRMLoaderPlugin } from '@pixiv/three-vrm';
+      import {
+        VRMAnimationLoaderPlugin,
+        createVRMAnimationClip,
+      } from '@pixiv/three-vrm-animation';
+
+      const flags = globalThis.__demoFlags;
+      const status = document.getElementById('threeStatus');
+      const setStatus = (lines) =>
+        (status.textContent = Array.isArray(lines) ? lines.join('\n') : lines);
+
+      const canvas = document.getElementById('threeCanvas');
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+      renderer.setPixelRatio(window.devicePixelRatio);
+      const resize = () => {
+        const r = canvas.getBoundingClientRect();
+        renderer.setSize(r.width, r.height, false);
+        camera.aspect = r.width / r.height;
+        camera.updateProjectionMatrix();
+      };
+      const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 20);
+      camera.position.set(0, 1, 3);
+
+      const controls = new OrbitControls(camera, canvas);
+      controls.target.set(0, 1, 0);
+      controls.update();
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x111418);
+      const dir = new THREE.DirectionalLight(0xffffff, Math.PI);
+      dir.position.set(1, 1, 1).normalize();
+      scene.add(dir);
+      scene.add(new THREE.AmbientLight(0xffffff, 0.4));
+      scene.add(new THREE.GridHelper(5, 10, 0x444444, 0x222222));
+
+      const loader = new GLTFLoader();
+      loader.register((parser) => new VRMLoaderPlugin(parser));
+
+      let currentVrm = null;
+      let mixer = null;
+      let mixerActive = false;
+
+      try {
+        const gltf = await loader.loadAsync(flags.vrmUrl);
+        scene.add(gltf.scene);
+        currentVrm = gltf.userData.vrm ?? null;
+
+        if (flags.wireframe) {
+          const flat = new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true });
+          gltf.scene.traverse((obj) => {
+            if (obj.isMesh || obj.isSkinnedMesh) obj.material = flat;
+          });
+        }
+        if (flags.dbgShade) {
+          // Flip every three-vrm MToonMaterial in the loaded VRM into
+          // litShadeRate debug — the shader's own DEBUG_LITSHADERATE
+          // branch dumps the toon-band shading factor as a grayscale
+          // value, the same data we visualize on the babylon side.
+          gltf.scene.traverse((obj) => {
+            const ms = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of ms) {
+              if (m == null) continue;
+              if (m.constructor.name === 'MToonMaterial' && 'debugMode' in m) {
+                m.debugMode = 'litShadeRate';
+                if (typeof m.needsUpdate === 'boolean') m.needsUpdate = true;
+              }
+            }
+          });
+        }
+        if (flags.unlit) {
+          // Replace each MToon material with a MeshBasicMaterial that
+          // samples the same baseColorTexture and applies litFactor
+          // (`color`). MeshBasicMaterial bypasses lighting entirely
+          // and lets through the texture's sRGB output the same way
+          // the babylon-side `DEBUG_UNLIT` branch does, so the two
+          // panes can be compared pixel-for-pixel.
+          gltf.scene.traverse((obj) => {
+            if (!(obj.isMesh || obj.isSkinnedMesh)) return;
+            const ms = Array.isArray(obj.material) ? obj.material : [obj.material];
+            const m = ms[0];
+            if (m == null) return;
+            const basic = new THREE.MeshBasicMaterial({
+              map: m.map ?? null,
+              color: m.color ?? new THREE.Color(1, 1, 1),
+              skinning: !!obj.isSkinnedMesh,
+            });
+            obj.material = basic;
+          });
+        }
+        if (flags.dbgNormal) {
+          // World-space normal visualization. three's built-in
+          // `MeshNormalMaterial` outputs *view-space* normals, which
+          // wouldn't match babylon's world-space dbgNormal. So we
+          // build a tiny ShaderMaterial that runs three's standard
+          // skinning chunks and emits `0.5 + 0.5 * worldNormal`.
+          gltf.scene.traverse((obj) => {
+            if (!(obj.isMesh || obj.isSkinnedMesh)) return;
+            const isSkinned = !!obj.isSkinnedMesh;
+            obj.material = new THREE.ShaderMaterial({
+              skinning: isSkinned,
+              defines: isSkinned ? { USE_SKINNING: '' } : {},
+              uniforms: {},
+              vertexShader: `
+                #include <common>
+                #include <skinning_pars_vertex>
+                varying vec3 vWorldNormal;
+                void main() {
+                  vec3 objectNormal = vec3(normal);
+                  #include <skinbase_vertex>
+                  #include <skinnormal_vertex>
+                  // After skinnormal_vertex (gated on USE_SKINNING),
+                  // objectNormal is already in skinned-object space.
+                  vec3 worldNormal = normalize(mat3(modelMatrix) * objectNormal);
+                  vWorldNormal = worldNormal;
+                  vec3 transformed = vec3(position);
+                  #include <skinning_vertex>
+                  vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.0);
+                  gl_Position = projectionMatrix * mvPosition;
+                }
+              `,
+              fragmentShader: `
+                varying vec3 vWorldNormal;
+                void main() {
+                  gl_FragColor = vec4(0.5 + 0.5 * normalize(vWorldNormal), 1.0);
+                }
+              `,
+            });
+          });
+        }
+        if (flags.noCull) {
+          gltf.scene.traverse((obj) => {
+            if (obj.isMesh || obj.isSkinnedMesh) {
+              const ms = Array.isArray(obj.material) ? obj.material : [obj.material];
+              for (const m of ms) if (m != null) m.side = THREE.DoubleSide;
+            }
+          });
+        }
+        if (flags.noSkin) {
+          gltf.scene.traverse((obj) => {
+            if (obj.isSkinnedMesh) obj.skeleton = null;
+          });
+        }
+        if (flags.colorByBone) {
+          gltf.scene.traverse((obj) => {
+            if (!obj.isSkinnedMesh) return;
+            const skinIdx = obj.geometry.getAttribute('skinIndex');
+            const skinWt = obj.geometry.getAttribute('skinWeight');
+            if (skinIdx == null || skinWt == null) return;
+            const colors = new Float32Array(skinIdx.count * 3);
+            for (let v = 0; v < skinIdx.count; v++) {
+              let bestI = 0, bestW = -1;
+              for (let k = 0; k < 4; k++) {
+                const wk = skinWt.array[v * 4 + k];
+                if (wk > bestW) { bestW = wk; bestI = skinIdx.array[v * 4 + k]; }
+              }
+              const h = (bestI * 0.6180339887) % 1;
+              const s = 0.7, l = 0.55;
+              const c = (1 - Math.abs(2 * l - 1)) * s;
+              const x = c * (1 - Math.abs(((h * 6) % 2) - 1));
+              const mlt = l - c / 2;
+              let r = 0, g = 0, b = 0;
+              const seg = Math.floor(h * 6);
+              if (seg === 0) { r = c; g = x; }
+              else if (seg === 1) { r = x; g = c; }
+              else if (seg === 2) { g = c; b = x; }
+              else if (seg === 3) { g = x; b = c; }
+              else if (seg === 4) { r = x; b = c; }
+              else { r = c; b = x; }
+              colors[v * 3] = r + mlt;
+              colors[v * 3 + 1] = g + mlt;
+              colors[v * 3 + 2] = b + mlt;
+            }
+            obj.geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            obj.material = new THREE.MeshBasicMaterial({ vertexColors: true });
+          });
+        }
+        if (flags.showBones) {
+          const seen = new Set();
+          gltf.scene.traverse((obj) => {
+            if (obj.isSkinnedMesh && obj.skeleton && !seen.has(obj.skeleton)) {
+              seen.add(obj.skeleton);
+              const helper = new THREE.SkeletonHelper(obj.skeleton.bones[0]?.parent ?? gltf.scene);
+              helper.material.depthTest = false;
+              helper.material.transparent = true;
+              helper.renderOrder = 999;
+              scene.add(helper);
+            }
+          });
+        }
+
+        const animLoader = new GLTFLoader();
+        animLoader.register((parser) => new VRMAnimationLoaderPlugin(parser));
+        const animGltf = await animLoader.loadAsync(flags.vrmaUrl);
+        const vrmAnim = animGltf.userData.vrmAnimations?.[0];
+        let startAt = null;
+        if (vrmAnim && !flags.noAnim && currentVrm) {
+          const clip = createVRMAnimationClip(vrmAnim, currentVrm);
+          mixer = new THREE.AnimationMixer(currentVrm.scene ?? gltf.scene);
+          const action = mixer.clipAction(clip);
+          action.play();
+          action.paused = true;
+          startAt = Math.ceil(Date.now() / 5000) * 5000;
+          setTimeout(() => {
+            action.time = 0;
+            action.paused = false;
+            mixerActive = true;
+          }, startAt - Date.now());
+        }
+
+        setStatus([
+          'three-vrm + .vrma',
+          `meta:     ${currentVrm?.meta?.metaVersion ?? 'none'}`,
+          `humanoid: ${currentVrm?.humanoid ? 'ok' : 'none'}`,
+          `bones:    ${vrmAnim?.humanoidTracks.rotation.size ?? 0}`,
+          `duration: ${vrmAnim?.duration?.toFixed(2) ?? '?'}s`,
+          startAt != null ? `start at: ${new Date(startAt).toLocaleTimeString()}` : '',
+        ]);
+      } catch (err) {
+        setStatus('three error: ' + (err?.message ?? err));
+        console.error(err);
+      }
+
+      window.addEventListener('resize', resize);
+      resize();
+
+      // Mirror babylon's `globalThis.__demo` so debug probes can poke
+      // into the three side's scene/camera/vrm without instrumenting
+      // the module per query.
+      globalThis.__three = { scene, camera, renderer, get vrm() { return currentVrm; } };
+
+      // Humanoid bone probe (three side). Returns one entry per
+      // bone in the humanoid rig with current world position.
+      globalThis.__probeHumanoidThree = () => {
+        const v = globalThis.__three?.vrm;
+        const h = v?.humanoid;
+        if (h == null) return { error: 'no humanoid' };
+        const out = [];
+        const tmp = new THREE.Vector3();
+        // VRM 1.0 humanoid bone names
+        const names = Object.keys(h.humanBones ?? {});
+        for (const name of names) {
+          const node = h.getNormalizedBoneNode?.(name) ?? h.humanBones[name]?.node;
+          if (node == null) continue;
+          node.updateWorldMatrix(true, false);
+          tmp.setFromMatrixPosition(node.matrixWorld);
+          out.push({ name, world: [+tmp.x.toFixed(4), +tmp.y.toFixed(4), +tmp.z.toFixed(4)] });
+        }
+        out.sort((a, b) => a.name.localeCompare(b.name));
+        return { count: out.length, bones: out };
+      };
+
+      // Spring-bone probe (three side). Returns one entry per joint
+      // with the bone name + current world position. Used together
+      // with the babylon probe for side-by-side joint diff.
+      globalThis.__probeSpringBonesThree = (filter) => {
+        const v = globalThis.__three?.vrm;
+        const mgr = v?.springBoneManager;
+        if (mgr == null) return { error: 'no springBoneManager' };
+        const joints = [];
+        const tmp = new THREE.Vector3();
+        for (const j of mgr.joints) {
+          const name = j.bone?.name ?? '<unnamed>';
+          if (filter && !name.includes(filter)) continue;
+          j.bone.updateWorldMatrix(true, false);
+          tmp.setFromMatrixPosition(j.bone.matrixWorld);
+          joints.push({
+            name,
+            parent: j.bone.parent?.name ?? null,
+            world: [+tmp.x.toFixed(4), +tmp.y.toFixed(4), +tmp.z.toFixed(4)],
+          });
+        }
+        joints.sort((a, b) => a.name.localeCompare(b.name));
+        return { count: joints.length, joints };
+      };
+
+      const clock = new THREE.Clock();
+      function animate() {
+        requestAnimationFrame(animate);
+        const dt = clock.getDelta();
+        if (mixerActive && mixer) mixer.update(dt);
+        if (currentVrm) currentVrm.update(dt);
+        renderer.render(scene, camera);
+      }
+      animate();
+    </script>
+
+    <!-- ───────────────────────── babylon side ─────────────────────── -->
+    <script type="module">
+      import {
+        ArcRotateCamera,
+        Color3,
+        Color4,
+        DirectionalLight,
+        Engine,
+        FreeCamera,
+        HemisphericLight,
+        MeshBuilder,
+        Quaternion,
+        Scene,
+        StandardMaterial,
+        TransformNode,
+        Vector3,
+      } from '@babylonjs/core';
+      import { SkeletonViewer } from '@babylonjs/core/Debug/skeletonViewer';
+      import '@babylonjs/loaders/glTF/2.0';
+      import { loadVrmAsync } from '@h-yanagawa/babylon-vrm';
+      import {
+        createVRMAnimationGroup,
+        loadVrmAnimationAsync,
+      } from '@h-yanagawa/babylon-vrm-animation';
+      import { beforeLoadVrmCaptureNodeConstraints } from '@h-yanagawa/babylon-vrm-node-constraint';
+      import { beforeLoadVrmCaptureSpringBones } from '@h-yanagawa/babylon-vrm-springbone';
+      import { MToonMaterial } from '@h-yanagawa/babylon-vrm-materials-mtoon';
+
+      const flags = globalThis.__demoFlags;
+      const status = document.getElementById('babylonStatus');
+      const setStatus = (lines) =>
+        (status.textContent = Array.isArray(lines) ? lines.join('\n') : lines);
+
+      const canvas = document.getElementById('babylonCanvas');
+      const engine = new Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true }, true);
+      const scene = new Scene(engine);
+      scene.clearColor = new Color4(0.066, 0.078, 0.094, 1);
+
+      const camera = new ArcRotateCamera('cam', Math.PI / 2, Math.PI / 2, 3, new Vector3(0, 1, 0), scene);
+      camera.fov = (30 * Math.PI) / 180;
+      camera.fovMode = 0;
+      camera.minZ = 0.1;
+      camera.maxZ = 20;
+      camera.attachControl(canvas, true);
+      camera.wheelPrecision = 100;
+      camera.lowerRadiusLimit = 0.5;
+      camera.upperRadiusLimit = 8;
+
+      // Match three-side's `AmbientLight(0xffffff, 0.4)` +
+      // `DirectionalLight(0xffffff, Math.PI)` setup.
+      //   - Hemi → folded into vAmbientColor inside MToonMaterial.
+      //     vAmbientColor flows straight into indirect diffuse with
+      //     no PI scaling, so intensity 0.4 matches three's
+      //     AmbientLight(0.4).
+      //   - Direct → MToon's getDiffuse multiplies by RECIPROCAL_PI,
+      //     so intensity needs a × π factor to land at 1.0 on a
+      //     normal-facing surface (mirrors three's irradiance).
+      new HemisphericLight('hemi', new Vector3(0, 1, 0), scene).intensity = 0.4;
+      const dir = new DirectionalLight('dir', new Vector3(-1, -1, -1), scene);
+      dir.intensity = Math.PI;
+
+      const grid = MeshBuilder.CreateGround('grid', { width: 5, height: 5, subdivisions: 10 }, scene);
+      const gridMat = new StandardMaterial('gridMat', scene);
+      gridMat.diffuseColor = new Color3(0.13, 0.13, 0.13);
+      gridMat.wireframe = true;
+      grid.material = gridMat;
+
+      // `?simple=1` swaps the VRM out for a single white-MToon box,
+      // so we can isolate "is the shader output sane?" from "is the
+      // VRM material binding sane?".
+      const simpleFlag = new URLSearchParams(location.search).get('simple') === '1';
+      if (simpleFlag) {
+        const box = MeshBuilder.CreateBox('debug-box', { size: 1 }, scene);
+        box.position.set(0, 1, 0);
+        const mat = new MToonMaterial('debug-mtoon', scene);
+        mat.color = new Color3(1, 1, 1);
+        mat.shadeColorFactor = new Color3(0.2, 0.5, 1.0); // pop colour so we can tell shading from lit
+        mat.mtoonDebugMode = flags.unlit ? 'unlit' : 'none';
+        box.material = mat;
+        globalThis.__demo = { engine, scene, box, mat };
+        engine.runRenderLoop(() => scene.render());
+        window.addEventListener('resize', () => engine.resize());
+        document.getElementById('babylonStatus').textContent = `simple-mode: 1 box, MToonMaterial${flags.unlit ? ' (unlit)' : ''}`;
+        // Skip the full VRM pipeline below.
+        throw new Error('simple-mode: skipping VRM load (this throw is intentional)');
+      }
+
+      try {
+        const constraintCapture = beforeLoadVrmCaptureNodeConstraints();
+        const springBoneCapture = beforeLoadVrmCaptureSpringBones();
+        const vrm = await loadVrmAsync(scene, flags.vrmUrl);
+        const nodeConstraintManager = constraintCapture.getManager();
+        constraintCapture.dispose();
+        const springBoneManager = springBoneCapture.getManager();
+        springBoneCapture.dispose();
+
+        // MToon debug-mode toggles. Mutually exclusive — last match wins.
+        const dbgMode = flags.unlit ? 'unlit'
+          : flags.dbgNormal ? 'normal'
+          : flags.dbgShade ? 'litShadeRate'
+          : null;
+        if (dbgMode != null) {
+          for (const mat of scene.materials) {
+            if (mat.constructor.name === 'MToonMaterial') {
+              mat.mtoonDebugMode = dbgMode;
+              mat.markAsDirty?.(1);
+            }
+          }
+        }
+        // Toolbar checkbox `negateNormal` enables the normal-sign
+        // workaround. Default = OFF (raw vertex normal) which under
+        // current investigation actually matches three-side better.
+        for (const mat of scene.materials) {
+          if (mat.constructor.name === 'MToonMaterial') {
+            mat.negateNormal = flags.negateNormal;
+            mat.markAsDirty?.(1);
+          }
+        }
+        // Outline visibility / debug-color toggles. The outline pass
+        // is implemented as cloned meshes named `*_outline` with
+        // `material.isOutline = true`.
+        if (flags.hideOutline || flags.solidOutline) {
+          for (const m of scene.meshes) {
+            if (!m.name?.includes('_outline')) continue;
+            if (flags.hideOutline) m.isVisible = false;
+          }
+        }
+        if (flags.solidOutline) {
+          for (const mat of scene.materials) {
+            if (mat.constructor.name === 'MToonMaterial' && mat.isOutline) {
+              mat.outlineColorFactor = new Color3(1, 0, 0);
+              mat.outlineLightingMixFactor = 0;
+              mat.markAsDirty?.(1);
+            }
+          }
+        }
+        if (flags.noBoneTexture) {
+          for (const sk of scene.skeletons) sk.useTextureToStoreBoneMatrices = false;
+          for (const m of scene.meshes) {
+            if (m === grid || m.material == null) continue;
+            m.material.markAsDirty?.(1);
+          }
+        }
+        if (flags.colorByBone) {
+          for (const m of scene.meshes) {
+            if (m === grid || m.skeleton == null) continue;
+            const idx = m.getVerticesData('matricesIndices');
+            const wts = m.getVerticesData('matricesWeights');
+            if (idx == null || wts == null) continue;
+            const numV = idx.length / 4;
+            const colors = new Float32Array(numV * 4);
+            for (let v = 0; v < numV; v++) {
+              let bestI = 0, bestW = -1;
+              for (let k = 0; k < 4; k++) {
+                if (wts[v * 4 + k] > bestW) { bestW = wts[v * 4 + k]; bestI = idx[v * 4 + k]; }
+              }
+              const h = (bestI * 0.6180339887) % 1;
+              const s = 0.7, l = 0.55;
+              const c = (1 - Math.abs(2 * l - 1)) * s;
+              const x = c * (1 - Math.abs(((h * 6) % 2) - 1));
+              const mlt = l - c / 2;
+              let r = 0, g = 0, b = 0;
+              const seg = Math.floor(h * 6);
+              if (seg === 0) { r = c; g = x; }
+              else if (seg === 1) { r = x; g = c; }
+              else if (seg === 2) { g = c; b = x; }
+              else if (seg === 3) { g = x; b = c; }
+              else if (seg === 4) { r = x; b = c; }
+              else { r = c; b = x; }
+              colors[v * 4] = r + mlt;
+              colors[v * 4 + 1] = g + mlt;
+              colors[v * 4 + 2] = b + mlt;
+              colors[v * 4 + 3] = 1;
+            }
+            m.setVerticesData('color', colors, false, 4);
+            const mat = new StandardMaterial(`boneColor_${m.name}`, scene);
+            mat.disableLighting = true;
+            mat.emissiveColor = new Color3(1, 1, 1);
+            m.material = mat;
+          }
+        }
+        if (flags.wireframe) {
+          const flat = new StandardMaterial('flatWire', scene);
+          flat.disableLighting = true;
+          flat.emissiveColor = new Color3(1, 1, 1);
+          flat.wireframe = true;
+          flat.backFaceCulling = false;
+          for (const m of scene.meshes) {
+            if (m === grid) continue;
+            if (m.material != null) m.material = flat;
+          }
+        }
+        if (flags.noCull) {
+          for (const m of scene.meshes) {
+            if (m === grid || m.material == null) continue;
+            m.material.backFaceCulling = false;
+          }
+        }
+        if (flags.noSkin) {
+          for (const m of scene.meshes) {
+            if (m === grid) continue;
+            if (m.skeleton != null) m.skeleton = null;
+          }
+        }
+        if (flags.showBones) {
+          // Per-skeleton line system with a head→tail colour ramp:
+          // green at the parent end, blue at the child end. Babylon's
+          // built-in `SkeletonViewer` only supports a single solid
+          // colour, so we walk the bone tree ourselves and rebuild
+          // the line system every frame against the current bone
+          // world matrices.
+          const ROOT = new Color4(0.3, 1.0, 0.3, 1);  // green at the head
+          const TIP = new Color4(0.3, 0.5, 1.0, 1);   // blue at the tail
+          const _v = new Vector3();
+          const buildSegments = (skeleton, mesh) => {
+            const lines = [];
+            const colors = [];
+            const meshWorld = mesh.getWorldMatrix();
+            for (const bone of skeleton.bones) {
+              const linkedNode = bone.getTransformNode?.();
+              if (bone.children == null || bone.children.length === 0) continue;
+              const headPos = linkedNode != null
+                ? linkedNode.getAbsolutePosition().clone()
+                : Vector3.TransformCoordinates(bone.getPosition('LOCAL', mesh), meshWorld);
+              for (const child of bone.children) {
+                const childNode = child.getTransformNode?.();
+                const tailPos = childNode != null
+                  ? childNode.getAbsolutePosition().clone()
+                  : Vector3.TransformCoordinates(child.getPosition('LOCAL', mesh), meshWorld);
+                lines.push([headPos, tailPos]);
+                colors.push([ROOT, TIP]);
+              }
+            }
+            return { lines, colors };
+          };
+
+          const seen = new Set();
+          for (const m of scene.meshes) {
+            const sk = m.skeleton;
+            if (sk == null || seen.has(sk)) continue;
+            seen.add(sk);
+            let lineMesh = null;
+            scene.onBeforeRenderObservable.add(() => {
+              const { lines, colors } = buildSegments(sk, m);
+              if (lines.length === 0) return;
+              if (lineMesh == null) {
+                lineMesh = MeshBuilder.CreateLineSystem(
+                  `boneViewer_${sk.name ?? sk.uniqueId}`,
+                  { lines, colors, updatable: true, instance: null },
+                  scene,
+                );
+                lineMesh.renderingGroupId = 3;
+                if (lineMesh.material != null) {
+                  lineMesh.material.disableDepthWrite = true;
+                }
+              } else {
+                MeshBuilder.CreateLineSystem(
+                  '',
+                  { lines, colors, updatable: true, instance: lineMesh },
+                  scene,
+                );
+              }
+            });
+          }
+        }
+
+        setStatus([
+          'babylon-vrm',
+          `meta:     ${vrm.meta?.metaVersion ?? 'none'}`,
+          `humanoid: ${vrm.humanoid ? 'ok' : 'none'}`,
+          `meshes:   ${vrm.meshes.length}`,
+        ]);
+
+        const vrmAnims = await loadVrmAnimationAsync(scene, flags.vrmaUrl);
+        if (vrmAnims.length > 0 && !flags.noAnim) {
+          const handle = createVRMAnimationGroup(vrmAnims[0], vrm, scene, { name: 'vrma' });
+          const startAt = Math.ceil(Date.now() / 5000) * 5000;
+          setStatus([
+            'babylon-vrm + .vrma',
+            `meta:     ${vrm.meta?.metaVersion ?? 'none'}`,
+            `humanoid: ${vrm.humanoid ? 'ok' : 'none'}`,
+            `bones:    ${vrmAnims[0].humanoidTracks.rotation.size}`,
+            `duration: ${vrmAnims[0].duration.toFixed(2)}s`,
+            `start at: ${new Date(startAt).toLocaleTimeString()}`,
+          ]);
+          setTimeout(() => handle.group.play(true), startAt - Date.now());
+        }
+
+        // Expose handles for devtools / Playwright debugging.
+        globalThis.__demo = { engine, scene, vrm, nodeConstraintManager, springBoneManager };
+
+        // Humanoid probe (babylon side). Mirrors __probeHumanoidThree.
+        globalThis.__probeHumanoidBabylon = () => {
+          const h = vrm?.humanoid;
+          if (h == null) return { error: 'no humanoid' };
+          const bones = h.humanBones;
+          if (bones == null) return { error: 'no humanBones' };
+          const out = [];
+          for (const name of Object.keys(bones)) {
+            const node = bones[name]?.node;
+            if (node == null) continue;
+            node.computeWorldMatrix(true);
+            const p = node.getAbsolutePosition();
+            out.push({ name, world: [+p.x.toFixed(4), +p.y.toFixed(4), +p.z.toFixed(4)] });
+          }
+          out.sort((a, b) => a.name.localeCompare(b.name));
+          return { count: out.length, bones: out };
+        };
+
+        // Spring-bone probe (babylon side). Mirrors
+        // __probeSpringBonesThree. Returns the bone-tree joint list
+        // with their current world positions.
+        globalThis.__probeSpringBonesBabylon = (filter) => {
+          if (springBoneManager == null) return { error: 'no springBoneManager' };
+          const joints = [];
+          for (const j of springBoneManager.joints) {
+            const name = j.bone?.name ?? '<unnamed>';
+            if (filter && !name.includes(filter)) continue;
+            j.bone.computeWorldMatrix(true);
+            const p = j.bone.getAbsolutePosition();
+            joints.push({
+              name,
+              parent: j.bone.parent?.name ?? null,
+              world: [+p.x.toFixed(4), +p.y.toFixed(4), +p.z.toFixed(4)],
+            });
+          }
+          joints.sort((a, b) => a.name.localeCompare(b.name));
+          return { count: joints.length, joints };
+        };
+
+        scene.onBeforeRenderObservable.add(() => {
+          const dt = engine.getDeltaTime() / 1000;
+          vrm.update(dt);
+          if (!flags.noConstraint) nodeConstraintManager?.update();
+          springBoneManager?.update(dt);
+        });
+      } catch (err) {
+        setStatus('babylon error: ' + (err?.message ?? err));
+        console.error(err);
+      }
+
+      engine.runRenderLoop(() => scene.render());
+      window.addEventListener('resize', () => engine.resize());
+    </script>
+  </body>
+</html>

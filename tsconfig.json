@@ -9,7 +9,6 @@
     "strict": true,
     "forceConsistentCasingInFileNames": true,
     "paths": {
-      "@pixiv/three-vrm": ["./packages/three-vrm"],
       "three/addons/*": ["./node_modules/@types/three/examples/jsm/*"]
     }
   }

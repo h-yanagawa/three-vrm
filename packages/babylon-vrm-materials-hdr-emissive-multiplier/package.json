@@ -1,0 +1,52 @@
+{
+  "name": "@h-yanagawa/babylon-vrm-materials-hdr-emissive-multiplier",
+  "version": "0.0.0",
+  "description": "VRMC_materials_hdr_emissiveMultiplier (legacy emissive intensity) for @h-yanagawa/babylon-vrm",
+  "license": "MIT",
+  "author": "Hikari YANAGAWA",
+  "files": [
+    "/lib/",
+    "/types/",
+    "LICENSE"
+  ],
+  "type": "module",
+  "main": "lib/babylon-vrm-materials-hdr-emissive-multiplier.module.js",
+  "types": "types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "import": "./lib/babylon-vrm-materials-hdr-emissive-multiplier.module.js",
+      "require": "./lib/babylon-vrm-materials-hdr-emissive-multiplier.cjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "version": "pnpm clean && pnpm build",
+    "dev": "cross-env SERVE=1 pnpm build-dev",
+    "clean": "rimraf docs/ lib/ types/",
+    "build": "pnpm build-dev && pnpm build-prod && pnpm build-types",
+    "build-js": "node ../../bin/build.mjs",
+    "build-dev": "cross-env NODE_ENV=development pnpm build-js",
+    "build-prod": "cross-env NODE_ENV=production pnpm build-js",
+    "build-types": "tsc --project ./tsconfig.build-types.json",
+    "lint": "eslint \"src/**/*.{ts,tsx}\" && prettier \"src/**/*.{ts,tsx}\" --check",
+    "lint-fix": "eslint \"src/**/*.{ts,tsx}\" --fix && prettier \"src/**/*.{ts,tsx}\" --write"
+  },
+  "lint-staged": {
+    "./src/**/*.{ts,tsx}": [
+      "eslint --fix",
+      "prettier --write"
+    ]
+  },
+  "dependencies": {
+    "@pixiv/types-vrmc-materials-hdr-emissive-multiplier-1.0": "workspace:*"
+  },
+  "devDependencies": {
+    "@babylonjs/core": "^8.45.3",
+    "@babylonjs/loaders": "^8.45.3"
+  },
+  "peerDependencies": {
+    "@babylonjs/core": "^8.0.0 || ^9.0.0",
+    "@babylonjs/loaders": "^8.0.0 || ^9.0.0"
+  }
+}

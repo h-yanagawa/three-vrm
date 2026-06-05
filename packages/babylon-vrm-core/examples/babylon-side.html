@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>babylon-side — VRM humanoid</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #111;
+      }
+      canvas#renderCanvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+      }
+      #status {
+        position: fixed;
+        top: 8px;
+        left: 8px;
+        font: 11px/1.4 monospace;
+        background: rgba(0, 0, 0, 0.6);
+        color: #fff;
+        padding: 4px 8px;
+        border-radius: 4px;
+        white-space: pre;
+        pointer-events: none;
+      }
+    </style>
+
+  </head>
+
+  <body>
+    <canvas id="renderCanvas"></canvas>
+    <div id="status">loading…</div>
+
+    <script type="module">
+      import {
+        ArcRotateCamera,
+        Color3,
+        Color4,
+        DirectionalLight,
+        Engine,
+        HemisphericLight,
+        MeshBuilder,
+        Quaternion,
+        Scene,
+        StandardMaterial,
+        TransformNode,
+        Vector3,
+      } from '@babylonjs/core';
+      // Side-effect import: registers Babylon's glTF loader plugin
+      // with `SceneLoader`. Without this, `LoadAssetContainerAsync`
+      // can't parse `.glb`/`.vrm`.
+      import '@babylonjs/loaders/glTF/2.0';
+      // Use the umbrella `loadVrmAsync` so MToon UV animation, outline
+      // mesh cloning, HDR-emissive lowering, and v0 compat all run by
+      // default. The core's `loadVrmAsync` is still exported under
+      // the same name from the umbrella; this just routes through the
+      // sub-plugin orchestrator.
+      import { loadVrmAsync } from '@h-yanagawa/babylon-vrm';
+      import { createVRMAnimationGroup, loadVrmAnimationAsync } from '@h-yanagawa/babylon-vrm-animation';
+      import { beforeLoadVrmCaptureNodeConstraints } from '@h-yanagawa/babylon-vrm-node-constraint';
+      import { beforeLoadVrmCaptureSpringBones } from '@h-yanagawa/babylon-vrm-springbone';
+
+      const status = document.getElementById('status');
+      const setStatus = (lines) =>
+        (status.textContent = Array.isArray(lines) ? lines.join('\n') : lines);
+
+      const canvas = document.getElementById('renderCanvas');
+      // `adaptToDeviceRatio: true` makes Babylon size the WebGL
+      // backbuffer to `canvas.client{Width,Height} * devicePixelRatio`,
+      // matching three-side's `renderer.setPixelRatio(window.devicePixelRatio)`.
+      // Without it the demo renders at half resolution on Retina
+      // displays, which is what made the babylon side look soft.
+      const engine = new Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true }, true);
+      const scene = new Scene(engine);
+
+      // Debug instrumentation for the "specific bones go NaN" issue.
+      // When `?watchNaN=1` is on, every Quaternion `copyFromFloats` /
+      // `set` / `copyFrom` call that produces a non-finite value
+      // throws — the stack trace at the throw point points us at the
+      // root cause.
+      if (new URLSearchParams(location.search).get('watchNaN') === '1') {
+        const Q = Quaternion.prototype;
+        const orig = Q.copyFromFloats;
+        Q.copyFromFloats = function (x, y, z, w) {
+          if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) || !Number.isFinite(w)) {
+            // eslint-disable-next-line no-console
+            console.error('NaN/null in Quaternion.copyFromFloats', x, y, z, w, new Error().stack);
+            throw new Error('NaN in Quaternion.copyFromFloats: ' + [x,y,z,w].join(','));
+          }
+          return orig.call(this, x, y, z, w);
+        };
+        const origCopyFrom = Q.copyFrom;
+        Q.copyFrom = function (other) {
+          if (!Number.isFinite(other?._x) || !Number.isFinite(other?._y) || !Number.isFinite(other?._z) || !Number.isFinite(other?._w)) {
+            console.error('NaN/null in Quaternion.copyFrom source', other, new Error().stack);
+            throw new Error('NaN in Quaternion.copyFrom source');
+          }
+          return origCopyFrom.call(this, other);
+        };
+      }
+      // `loadVrmAsync` defaults to forcing scene.useRightHandedSystem
+      // because VRM is authored in glTF's right-handed convention.
+      scene.clearColor = new Color4(0.066, 0.078, 0.094, 1);
+
+      // Match three-side.html: PerspectiveCamera fov 30° vertical,
+      // position (0,1,3), target (0,1,0). For Babylon's ArcRotateCamera
+      // alpha=π/2 places the camera on the +Z axis (front of the avatar),
+      // beta=π/2 is exactly horizontal.
+      const camera = new ArcRotateCamera('cam', Math.PI / 2, Math.PI / 2, 3, new Vector3(0, 1, 0), scene);
+      camera.fov = (30 * Math.PI) / 180;
+      camera.fovMode = 0; // FOVMODE_VERTICAL_FIXED
+      camera.minZ = 0.1;
+      camera.maxZ = 20;
+      camera.attachControl(canvas, true);
+      camera.wheelPrecision = 100;
+      camera.lowerRadiusLimit = 0.5;
+      camera.upperRadiusLimit = 8;
+
+      // MToon's BRDF_Lambert divides by PI (matching three-vrm's
+      // physical model). three.js's renderer pre-multiplies
+      // directional-light irradiance by PI so the two cancel; Babylon
+      // doesn't, so we need to up the intensity here to land in the
+      // same "white surface ≈ 1.0 at normal-facing-light" range.
+      new HemisphericLight('hemi', new Vector3(0, 1, 0), scene).intensity = 0.6 * Math.PI;
+      const dir = new DirectionalLight('dir', new Vector3(-1, -1, -1), scene);
+      dir.intensity = 1.5 * Math.PI;
+
+      const grid = MeshBuilder.CreateGround('grid', { width: 5, height: 5, subdivisions: 10 }, scene);
+      const gridMat = new StandardMaterial('gridMat', scene);
+      gridMat.diffuseColor = new Color3(0.13, 0.13, 0.13);
+      gridMat.wireframe = true;
+      grid.material = gridMat;
+
+      try {
+        setStatus('loading VRM…');
+        // M4/M5: capture the constraint and spring-bone managers that
+        // the loader extensions build during this load.
+        const constraintCapture = beforeLoadVrmCaptureNodeConstraints();
+        const springBoneCapture = beforeLoadVrmCaptureSpringBones();
+
+        const vrm = await loadVrmAsync(
+          scene,
+          '/models/VRM1_Constraint_Twist_Sample.vrm',
+        );
+
+        const nodeConstraintManager = constraintCapture.getManager();
+        constraintCapture.dispose();
+        const springBoneManager = springBoneCapture.getManager();
+        springBoneCapture.dispose();
+
+        // Debug toggles (forwarded from compare.html via its query
+        // string). All optional, default off.
+        //   ?wireframe=1 — flat-white wireframe over every avatar
+        //     primitive. Replaces the material so per-pixel shading
+        //     (MToon, PBR) doesn't leak through.
+        //   ?cull=0 — disables back-face culling on every avatar
+        //     primitive. Useful when geometry looks "punched
+        //     inwards" or inside-out.
+        //   ?invertY=1 — flips Y on every primitive's vertex
+        //     positions (in place). Sanity-checks whether the rig is
+        //     authored for a different handedness than the scene.
+        const params = new URLSearchParams(location.search);
+        const wireframe = params.get('wireframe') === '1';
+        const noCull = params.get('cull') === '0';
+        const invertY = params.get('invertY') === '1';
+        const noAnim = params.get('noAnim') === '1';
+        const noMorph = params.get('noMorph') === '1';
+        const noSkin = params.get('noSkin') === '1';
+        const noVrmUpdate = params.get('noVrmUpdate') === '1';
+        const showBones = params.get('showBones') === '1';
+        const colorByBone = params.get('colorByBone') === '1';
+        const cpuSkin = params.get('cpuSkin') === '1';
+        const noBoneTexture = params.get('noBoneTexture') === '1';
+        const noConstraint = params.get('noConstraint') === '1';
+
+        if (noBoneTexture) {
+          // Switch every skeleton off the bone-texture path. Babylon
+          // will fall back to a `mBones[BonesPerMesh]` uniform array,
+          // which is updated synchronously each frame from
+          // `Skeleton.prepare()`. If the bug stems from a desync /
+          // upload glitch on the bone texture path, this should
+          // resolve it; if it persists, the matrix computation itself
+          // is the suspect.
+          for (const sk of scene.skeletons) {
+            sk.useTextureToStoreBoneMatrices = false;
+          }
+          // Force materials to re-derive their effect against the new
+          // skeleton mode (Babylon caches the compiled effect by
+          // define string and will recompile on the next frame).
+          for (const m of scene.meshes) {
+            if (m === grid || m.material == null) continue;
+            m.material.markAsDirty?.(1);
+          }
+        }
+
+        if (cpuSkin) {
+          // Force CPU skinning: each frame Babylon will compute the
+          // skinned vertex positions on the JS side and upload the
+          // result instead of relying on the GPU bone texture / mBones
+          // uniform. If the bug stems from a desync between the JS
+          // side state and what the GPU sees, this should resolve it.
+          for (const m of scene.meshes) {
+            if (m === grid || m.skeleton == null) continue;
+            m.computeBonesUsingShaders = false;
+          }
+        }
+
+        if (noSkin) {
+          // Detach skeletons so each primitive renders at its raw
+          // bind-pose vertex positions. Helps separate skinning bugs
+          // from index/vertex/morph bugs.
+          for (const m of scene.meshes) {
+            if (m === grid) continue;
+            if (m.skeleton != null) m.skeleton = null;
+          }
+        }
+
+        if (noMorph) {
+          // Zero out every morph target influence so primitives
+          // render at their rest geometry. Helps isolate whether the
+          // missing-faces symptom is morph-target-driven.
+          for (const m of scene.meshes) {
+            const mgr = m.morphTargetManager;
+            if (mgr == null) continue;
+            for (let i = 0; i < mgr.numTargets; i++) {
+              const t = mgr.getTarget(i);
+              if (t != null) t.influence = 0;
+            }
+          }
+        }
+
+        if (colorByBone) {
+          // For every skinned mesh, write a per-vertex color where the
+          // hue is derived from the dominant bone index (the bone with
+          // the highest weight in the 4-influence tuple). All faces
+          // weighted to the same bone end up the same colour, so a
+          // glance at the avatar tells you which bone group is broken.
+          for (const m of scene.meshes) {
+            if (m === grid || m.skeleton == null) continue;
+            const idx = m.getVerticesData('matricesIndices');
+            const wts = m.getVerticesData('matricesWeights');
+            if (idx == null || wts == null) continue;
+            const numV = idx.length / 4;
+            const colors = new Float32Array(numV * 4);
+            for (let v = 0; v < numV; v++) {
+              let bestI = 0, bestW = -1;
+              for (let k = 0; k < 4; k++) {
+                if (wts[v*4+k] > bestW) { bestW = wts[v*4+k]; bestI = idx[v*4+k]; }
+              }
+              // Hash bone index → colour. Three primes spread the hue.
+              const h = ((bestI * 0.6180339887) % 1);
+              const s = 0.7;
+              const l = 0.55;
+              const c = (1 - Math.abs(2*l - 1)) * s;
+              const x = c * (1 - Math.abs(((h * 6) % 2) - 1));
+              const mlt = l - c/2;
+              let r=0, g=0, b=0;
+              const seg = Math.floor(h * 6);
+              if (seg === 0) { r=c; g=x; }
+              else if (seg === 1) { r=x; g=c; }
+              else if (seg === 2) { g=c; b=x; }
+              else if (seg === 3) { g=x; b=c; }
+              else if (seg === 4) { r=x; b=c; }
+              else { r=c; b=x; }
+              colors[v*4]   = r + mlt;
+              colors[v*4+1] = g + mlt;
+              colors[v*4+2] = b + mlt;
+              colors[v*4+3] = 1;
+            }
+            m.setVerticesData('color', colors, false, 4);
+            // Replace material with vertex-color StandardMaterial so the
+            // colour we just wrote actually shows up.
+            const mat = new StandardMaterial(`boneColor_${m.name}`, scene);
+            mat.disableLighting = true;
+            mat.emissiveColor = new Color3(1, 1, 1);
+            // Vertex colors are picked up automatically when present.
+            m.material = mat;
+          }
+        }
+
+        if (wireframe) {
+          const flat = new StandardMaterial('flatWire', scene);
+          flat.disableLighting = true;
+          flat.emissiveColor = new Color3(1, 1, 1);
+          flat.wireframe = true;
+          flat.backFaceCulling = false;
+          for (const m of scene.meshes) {
+            if (m === grid) continue;
+            if (m.material != null) m.material = flat;
+          }
+        }
+
+        if (noCull) {
+          for (const m of scene.meshes) {
+            if (m === grid) continue;
+            if (m.material != null) m.material.backFaceCulling = false;
+          }
+        }
+
+        if (invertY) {
+          for (const m of scene.meshes) {
+            if (m === grid) continue;
+            const positions = m.getVerticesData('position');
+            if (positions == null) continue;
+            const flipped = new Float32Array(positions.length);
+            for (let i = 0; i < positions.length; i += 3) {
+              flipped[i] = positions[i];
+              flipped[i + 1] = -positions[i + 1];
+              flipped[i + 2] = positions[i + 2];
+            }
+            m.updateVerticesData('position', flipped);
+          }
+        }
+
+        setStatus([
+          'babylon-vrm',
+          `meta:     ${vrm.meta?.metaVersion ?? 'none'}`,
+          `humanoid: ${vrm.humanoid ? 'ok' : 'none'}`,
+          `meshes:   ${vrm.meshes.length}`,
+        ]);
+
+        // M3: load and play a .vrma animation clip onto the avatar.
+        const vrmAnims = await loadVrmAnimationAsync(
+          scene,
+          '/models/HipHopDancing.vrma',
+        );
+        if (vrmAnims.length > 0 && !noAnim) {
+          const handle = createVRMAnimationGroup(vrmAnims[0], vrm, scene, { name: 'vrma' });
+          // Sync playback start with the three-side iframe by waiting
+          // until `Date.now()` crosses a 5-second boundary. Both demos
+          // share the same wall clock so play() fires on the same
+          // millisecond.
+          const startAt = Math.ceil(Date.now() / 5000) * 5000;
+          setStatus([
+            'babylon-vrm + .vrma',
+            `meta:     ${vrm.meta?.metaVersion ?? 'none'}`,
+            `humanoid: ${vrm.humanoid ? 'ok' : 'none'}`,
+            `bones:    ${vrmAnims[0].humanoidTracks.rotation.size}`,
+            `duration: ${vrmAnims[0].duration.toFixed(2)}s`,
+            `start at: ${new Date(startAt).toLocaleTimeString()}`,
+          ]);
+          setTimeout(() => handle.group.play(true), startAt - Date.now());
+        }
+
+        // Expose handles for debug poking from devtools / Playwright.
+        window.__demo = { engine, scene, vrm, nodeConstraintManager, springBoneManager };
+
+        scene.onBeforeRenderObservable.add(() => {
+          const dt = engine.getDeltaTime() / 1000;
+          if (!noVrmUpdate) vrm.update(dt);
+          if (!noConstraint) nodeConstraintManager?.update();
+          springBoneManager?.update(dt);
+        });
+
+        if (showBones) {
+          // Build a bone overlay that *follows the animation*. We
+          // collect every (parent, child) bone pair once, then re-fill
+          // the line buffers each frame from the bones' current world
+          // positions. `MeshBuilder.CreateLineSystem` with
+          // `updatable: true` plus the `instance` shorthand lets us
+          // patch the existing GPU buffer in place without allocating.
+          // (was `window.BABYLON` in the UMD-shim era; `MeshBuilder`
+          // is now imported as a named export at the top of the file.)
+          const bonePairs = []; // { parent: TransformNode, child: TransformNode }
+          for (const sk of scene.skeletons) {
+            for (const bone of sk.bones) {
+              const tn = bone.getTransformNode?.();
+              if (tn == null) continue;
+              const parent = bone.getParent?.();
+              const ptn = parent?.getTransformNode?.();
+              bonePairs.push({ parent: ptn ?? null, child: tn });
+            }
+          }
+          // Initial point arrays (placeholders; will be overwritten).
+          const linePts = bonePairs.map(() => [new Vector3(), new Vector3()]);
+          const dotPts = [];
+          // 3 cross segments per bone
+          for (const _ of bonePairs) {
+            dotPts.push([new Vector3(), new Vector3()]);
+            dotPts.push([new Vector3(), new Vector3()]);
+            dotPts.push([new Vector3(), new Vector3()]);
+          }
+          const lines = MeshBuilder.CreateLineSystem(
+            'boneLines',
+            { lines: linePts, updatable: true },
+            scene,
+          );
+          lines.color = new Color3(0.2, 1, 0.4);
+          const dots = MeshBuilder.CreateLineSystem(
+            'boneDots',
+            { lines: dotPts, updatable: true },
+            scene,
+          );
+          dots.color = new Color3(1, 0.4, 0.2);
+          // Render after avatar so bones overlay on top.
+          lines.renderingGroupId = 1;
+          dots.renderingGroupId = 1;
+
+          // Per-frame: rewrite the buffers from current bone world
+          // positions. We rebuild the same shape arrays and pass them
+          // back via the `instance` field — Babylon copies them into
+          // the existing GPU buffer without re-allocating.
+          const r = 0.012;
+          scene.onBeforeRenderObservable.add(() => {
+            for (let i = 0; i < bonePairs.length; i++) {
+              const { parent, child } = bonePairs[i];
+              child.computeWorldMatrix(true);
+              const cp = child.getAbsolutePosition();
+              let pp;
+              if (parent != null) {
+                parent.computeWorldMatrix(true);
+                pp = parent.getAbsolutePosition();
+              } else {
+                pp = cp;
+              }
+              const seg = linePts[i];
+              seg[0].copyFromFloats(pp.x, pp.y, pp.z);
+              seg[1].copyFromFloats(cp.x, cp.y, cp.z);
+              const xseg = dotPts[i*3];
+              xseg[0].copyFromFloats(cp.x - r, cp.y, cp.z);
+              xseg[1].copyFromFloats(cp.x + r, cp.y, cp.z);
+              const yseg = dotPts[i*3 + 1];
+              yseg[0].copyFromFloats(cp.x, cp.y - r, cp.z);
+              yseg[1].copyFromFloats(cp.x, cp.y + r, cp.z);
+              const zseg = dotPts[i*3 + 2];
+              zseg[0].copyFromFloats(cp.x, cp.y, cp.z - r);
+              zseg[1].copyFromFloats(cp.x, cp.y, cp.z + r);
+            }
+            MeshBuilder.CreateLineSystem('boneLines', { lines: linePts, instance: lines }, scene);
+            MeshBuilder.CreateLineSystem('boneDots',  { lines: dotPts,  instance: dots  }, scene);
+          });
+        }
+      } catch (err) {
+        setStatus('error: ' + (err?.message ?? err));
+        console.error(err);
+      }
+
+      engine.runRenderLoop(() => scene.render());
+      window.addEventListener('resize', () => engine.resize());
+    </script>
+  </body>
+</html>

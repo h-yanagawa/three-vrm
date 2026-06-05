@@ -89,13 +89,13 @@ async function buildPackage(absWorkingDir) {
     bundle: true,
     target: 'es6',
     // eslint-disable-next-line @typescript-eslint/naming-convention
-    loader: { '.frag': 'text', '.vert': 'text' },
+    loader: { '.frag': 'text', '.vert': 'text', '.fx': 'text' },
     sourcemap: DEV ? 'inline' : false,
     absWorkingDir,
     logLevel: 'info',
     color: true,
     minify: !DEV,
-    external: ['three'],
+    external: ['three', '@babylonjs/core', '@babylonjs/loaders'],
   };
 
   // == serve ========================================================================================

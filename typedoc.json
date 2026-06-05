@@ -5,7 +5,7 @@
   "projectDocuments": [
     "guides/*.md"
   ],
-  "name": "@pixiv/three-vrm",
+  "name": "@h-yanagawa/babylon-vrm",
   "entryPointStrategy": "packages",
   "out": "docs",
   "includeVersion": true
