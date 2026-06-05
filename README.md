@@ -189,8 +189,6 @@ pnpm test       # vitest run
 pnpm lint
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for more.
-
 ## Relationship to `@pixiv/three-vrm`
 
 This fork branched from `@pixiv/three-vrm` **v3.5.2** (three.js r180)
