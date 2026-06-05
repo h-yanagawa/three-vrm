@@ -17,20 +17,20 @@ The below should work:
 ```sh
 pnpm install
 pnpm build
-cd packages/three-vrm
-pnpm dev
+pnpm test
 ```
 
-Once you start the `pnpm dev`, you can see examples at http://localhost:10001/examples/ .
-
-### Editing two packages at the same time
-
-You might want to watch two or more packages at the same time, but using `pnpm dev` on multiple packages creates a port conflict of dev servers.
-In this case, you can specify different ports for each dev server by the environment variable `PORT` to avoid this conflict.
+To work on the demos, start the Vite dev server from the core package:
 
 ```sh
-PORT=10002 pnpm dev
+cd packages/babylon-vrm-core
+pnpm dev:examples
 ```
+
+Then open the side-by-side comparison harness at
+http://localhost:8765/compare.html . The example aliases the
+`@h-yanagawa/babylon-vrm-*` packages to their `src/` so editing source
+hot-reloads without a rebuild.
 
 ## Basic rules of the repository
 
@@ -137,38 +137,15 @@ These type definitions are authored manually by referencing the [vrm spec schema
 
 ## How to release
 
-### Publish to npm
+The Babylon.js fork does not yet have its own publish pipeline; the
+`@h-yanagawa/babylon-vrm-*` packages are still at `0.0.0`. The release
+process below is inherited from the upstream `@pixiv/three-vrm` project
+and is kept here for reference until a fork-specific workflow is set up.
 
-Run the workflow "Publish to npmjs": https://github.com/pixiv/three-vrm/actions/workflows/publish.yml
-You can trigger the workflow by clicking the "Run workflow" button at the top right of the page.
-
-The workflow is defined in `.github/workflows/publish.yml`.
-
-### Merge `dev` into `release`
-
-```sh
-# Assuming you are on the `dev` branch
-git pull
-git switch release
-git pull
-git merge dev
-git push
-git switch dev
-```
-
-### Add a release note
-
-Add a release note: https://github.com/pixiv/three-vrm/releases
-
-Copying the release note from the previous release helps you to create a new release note.
-
-### Manage milestones
-
-Manage milestones: https://github.com/pixiv/three-vrm/milestones
-
-- Rename the existing `next` milestone to the version
-- Close the milestone
-- Open a new `next` milestone
+> Upstream reference: publish via the
+> [pixiv/three-vrm "Publish to npmjs" workflow](https://github.com/pixiv/three-vrm/actions/workflows/publish.yml),
+> add a [release note](https://github.com/pixiv/three-vrm/releases), and
+> manage [milestones](https://github.com/pixiv/three-vrm/milestones).
 
 ## When you add a new package to the repository
 
