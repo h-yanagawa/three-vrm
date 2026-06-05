@@ -137,15 +137,15 @@ These type definitions are authored manually by referencing the [vrm spec schema
 
 ## How to release
 
-The Babylon.js fork does not yet have its own publish pipeline; the
-`@h-yanagawa/babylon-vrm-*` packages are still at `0.0.0`. The release
-process below is inherited from the upstream `@pixiv/three-vrm` project
-and is kept here for reference until a fork-specific workflow is set up.
+The Babylon.js fork is **not published to npm** — it is consumed
+directly from this Git repository (see the README's Install section),
+and the `@h-yanagawa/babylon-vrm-*` packages stay at `0.0.0`. There is
+no release pipeline for the fork.
 
-> Upstream reference: publish via the
-> [pixiv/three-vrm "Publish to npmjs" workflow](https://github.com/pixiv/three-vrm/actions/workflows/publish.yml),
-> add a [release note](https://github.com/pixiv/three-vrm/releases), and
-> manage [milestones](https://github.com/pixiv/three-vrm/milestones).
+> The upstream `@pixiv/three-vrm` publish process (npm workflow,
+> release notes, milestones) lives in the
+> [pixiv/three-vrm repository](https://github.com/pixiv/three-vrm) and
+> does not apply here.
 
 ## When you add a new package to the repository
 

@@ -33,12 +33,39 @@ Most apps only ever import from the umbrella `@h-yanagawa/babylon-vrm`.
 
 ## Install
 
+These packages are **not published to npm**. Consume them from this
+Git repository.
+
+Because this is a pnpm workspace (the umbrella depends on its
+sub-packages via `workspace:*`), the reliable way to use it is to
+clone and build, then reference the built packages from your app:
+
 ```sh
-npm install @babylonjs/core @babylonjs/loaders @h-yanagawa/babylon-vrm
+git clone https://github.com/h-yanagawa/babylon-vrm.git
+cd babylon-vrm
+pnpm install
+pnpm build        # emits each package's lib/ + types/
 ```
 
+Then point your app at the workspace package, e.g. with a file/link
+dependency in your app's `package.json`:
+
+```jsonc
+{
+  "dependencies": {
+    "@h-yanagawa/babylon-vrm": "link:../babylon-vrm/packages/babylon-vrm",
+    "@babylonjs/core": "^8.0.0",
+    "@babylonjs/loaders": "^8.0.0"
+  }
+}
+```
+
+Alternatively, each package builds a self-contained ESM bundle (deps
+inlined) at `packages/babylon-vrm/lib/babylon-vrm.module.js`, which
+you can import directly or copy into your app.
+
 `@babylonjs/core` and `@babylonjs/loaders` are peer dependencies
-(`^8.0.0 || ^9.0.0`).
+(`^8.0.0 || ^9.0.0`) — install them in your app.
 
 ## How to Use
 
