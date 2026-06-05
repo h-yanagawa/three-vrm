@@ -21,7 +21,7 @@ Target scope: `@h-yanagawa/` (placeholder). License: MIT (inherited).
 | M6 | `babylon-vrm-materials-mtoon` Phase A (ShaderMaterial) | ⚠️ partial (PBR fallback; toon shader WIP) |
 | M7 | `babylon-vrm-materials-v0compat` + hdr-emissive | ✅ done |
 | M8 | `babylon-vrm` umbrella + integration | ✅ done |
-| M9 | Remove `three-vrm-*` packages | pending |
+| M9 | Remove `three-vrm-*` packages | ⚠️ partial (7 of 8 deleted; `three-vrm-springbone` kept as a parity-test dep) |
 | M10 | MToon Phase B (NodeMaterial / WebGPU) | pending |
 
 ## M0 — What Landed
@@ -914,9 +914,13 @@ pass.
 The M0..M8 spine, M6.1 (shaderized MToon), M5-bug, M5-bug-2, and
 M6.2 are all resolved. The remaining items are post-MVP:
 
-Beyond that, **M9** (delete `three-vrm-*` packages once the
-remaining gaps close) and **M10** (NodeMaterial-based MToon for
-WebGPU parity) are still on the plan but explicitly post-MVP.
+Beyond that, **M9** is now mostly done — 7 of the 8 `three-vrm-*`
+packages are deleted (see the M9 section below); only
+`three-vrm-springbone` is still kept, on the parity test that
+diffs the Babylon spring-bone joint against the three.js one. It
+retires once that comparison is no longer needed. **M10**
+(NodeMaterial-based MToon for WebGPU parity) is still on the plan
+but explicitly post-MVP.
 
 The recurring gotchas across all remaining milestones:
 
@@ -1286,3 +1290,95 @@ the test harness flips between the Mixamo Hip-Hop dance and the
 shorter `test.vrma` fixture without editing source. Both pickers
 share the `wireSelect(selectId, urlParam)` helper that adds custom
 URLs as `(custom) …` options on first encounter.
+
+## M9 — Remove `three-vrm-*` packages (partial)
+
+With the Babylon spine (M0..M8) in place, the upstream `three-vrm-*`
+source packages are no longer the runtime — the port resolves its
+own `@h-yanagawa/babylon-vrm-*` packages, and where it still needs
+three.js for the side-by-side `compare.html`, it pulls
+`@pixiv/three-vrm` straight from the npm registry. So the local
+upstream packages could be retired. Deleted 7 of the 8:
+
+| Package | Verdict |
+|---|---|
+| `three-vrm` (umbrella) | deleted — only consumed by its three siblings, all going |
+| `three-vrm-animation` | deleted |
+| `three-vrm-core` | deleted |
+| `three-vrm-materials-mtoon` | deleted |
+| `three-vrm-materials-hdr-emissive-multiplier` | deleted |
+| `three-vrm-materials-v0compat` | deleted |
+| `three-vrm-node-constraint` | deleted |
+| `three-vrm-springbone` | **kept** — `babylon-vrm-springbone` lists it as a `workspace:*` dep and `joint.parity.test.ts` imports `VRMSpringBoneJoint` from it to diff the ported Verlet step against the original |
+
+`three-vrm-springbone` is self-contained: its only deps are the kept
+`@pixiv/types-*` schema packages, so keeping it doesn't drag the
+rest of the cluster back in. It retires once the joint-parity test
+is no longer needed.
+
+### Why this didn't break `babylon-vrm-core`
+
+`babylon-vrm-core` declares `@pixiv/three-vrm` / `-animation` as
+**npm** deps (`^3.5.2`), not `workspace:*`. Even though the local
+packages shared version `3.5.2`, pnpm resolved those specifiers from
+the registry (`node_modules/.pnpm/@pixiv+three-vrm@3.5.2_…`), so the
+deletion left that resolution untouched. The compare app's three.js
+pane imports the same npm build.
+
+### Fixtures had to move
+
+Six Babylon integration tests read their VRM/VRMA fixtures out of
+the deleted `three-vrm-animation/examples/models/` dir — deleting
+the package broke them with `ENOENT`. The model *data* was coupling
+the suites to the upstream package even though the *code* wasn't.
+Recovered the three fixtures from git and relocated them under the
+package that now owns them:
+
+```
+packages/babylon-vrm-core/examples/models/
+  ├── VRM1_Constraint_Twist_Sample.vrm   (5 tests)
+  ├── test.vrma                          (1 test)
+  └── HipHopDancing.vrma                 (compare.html VRMA dropdown)
+```
+
+The six tests were repointed accordingly:
+
+```ts
+// Before
+resolve(__dirname, '../../../three-vrm-animation/examples/models/VRM1_Constraint_Twist_Sample.vrm')
+// After
+resolve(__dirname, '../../../babylon-vrm-core/examples/models/VRM1_Constraint_Twist_Sample.vrm')
+```
+
+### Config that pointed at the deleted packages
+
+- **`tsconfig.json`** — dropped the `"@pixiv/three-vrm":
+  ["./packages/three-vrm"]` path mapping so the specifier falls
+  through to the npm package in `node_modules`.
+- **`examples/vite.config.js`** — the `/models/` dev-server alias
+  now points at `babylon-vrm-core/examples/models`. The
+  `@pixiv/three-vrm*` aliases (which mapped to each package's local
+  `lib/*.module.js`) were dropped for everything except the surviving
+  `three-vrm-springbone`; the rest now resolve from `node_modules`.
+
+### Verification
+
+`compare.html` still loads both panes and plays the `.vrma`: both
+sides report `humanoid: ok`, `bones: 49`, identical `duration:
+4.46s`. Test suite after the move:
+
+| | Before deletion | After |
+|---|---|---|
+| Test files | 23 | 13 |
+| Tests | 125 passed + 2 todo | 43 passed |
+
+The 10-file drop is exactly the deleted packages' own suites
+(`three-vrm-core` carried 5 test files, `three-vrm-node-constraint`
+5). Every surviving package — all `babylon-vrm-*` plus
+`three-vrm-springbone` — keeps its tests, all green.
+
+One dead reference is left intentionally: `bin/build.mjs` has a
+`needsNodesBuild` guard that name-matches `@pixiv/three-vrm` /
+`@pixiv/three-vrm-materials-mtoon`. With those packages gone the
+branch is simply never taken; it's a name equality check, not an
+import or path, so it neither errors nor needs touching.

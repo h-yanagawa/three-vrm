@@ -5,7 +5,7 @@ import '@babylonjs/loaders/glTF/2.0';
 import { loadVrmAsync } from '../loadVrmAsync';
 import { createTestScene } from './createTestScene';
 
-const FIXTURE_VRM = resolve(__dirname, '../../../three-vrm-animation/examples/models/VRM1_Constraint_Twist_Sample.vrm');
+const FIXTURE_VRM = resolve(__dirname, '../../../babylon-vrm-core/examples/models/VRM1_Constraint_Twist_Sample.vrm');
 
 let fixtureBuffer: ArrayBuffer | null = null;
 

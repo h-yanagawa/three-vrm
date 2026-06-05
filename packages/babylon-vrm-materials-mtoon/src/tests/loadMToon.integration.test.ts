@@ -7,7 +7,7 @@ import { loadVrmAsync } from '@h-yanagawa/babylon-vrm-core';
 import { MToonMaterial } from '../MToonMaterial';
 import { beforeLoadVrmCaptureMToonMaterials } from '../installMToonMaterials';
 
-const FIXTURE_VRM = resolve(__dirname, '../../../three-vrm-animation/examples/models/VRM1_Constraint_Twist_Sample.vrm');
+const FIXTURE_VRM = resolve(__dirname, '../../../babylon-vrm-core/examples/models/VRM1_Constraint_Twist_Sample.vrm');
 
 let fixtureBuffer: ArrayBuffer | null = null;
 function readFixture(): ArrayBuffer {

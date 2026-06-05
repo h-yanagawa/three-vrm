@@ -5,7 +5,7 @@ import { FreeCamera, NullEngine, Scene, Vector3 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF/2.0';
 import { loadVrmAnimationAsync } from '../loadVrmAnimationAsync';
 
-const FIXTURE_VRMA = resolve(__dirname, '../../../three-vrm-animation/examples/models/test.vrma');
+const FIXTURE_VRMA = resolve(__dirname, '../../../babylon-vrm-core/examples/models/test.vrma');
 
 let fixtureBuffer: ArrayBuffer | null = null;
 function readFixture(): ArrayBuffer {

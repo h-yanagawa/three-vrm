@@ -5,9 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@types/three@0.180.0':
-    hash: 52dc1d3b9bfcd84c5bd9e09084d791897ef1036ea9c06dfc518d616d556beaf1
-    path: patches/@types__three@0.180.0.patch
+  '@types/three@0.180.0': 52dc1d3b9bfcd84c5bd9e09084d791897ef1036ea9c06dfc518d616d556beaf1
 
 importers:
 
@@ -243,127 +241,6 @@ importers:
       '@pixiv/three-vrm-springbone':
         specifier: workspace:*
         version: link:../three-vrm-springbone
-      '@types/three':
-        specifier: ^0.180.0
-        version: 0.180.0(patch_hash=52dc1d3b9bfcd84c5bd9e09084d791897ef1036ea9c06dfc518d616d556beaf1)
-      three:
-        specifier: ^0.180.0
-        version: 0.180.0
-
-  packages/three-vrm:
-    dependencies:
-      '@pixiv/three-vrm-core':
-        specifier: workspace:*
-        version: link:../three-vrm-core
-      '@pixiv/three-vrm-materials-hdr-emissive-multiplier':
-        specifier: workspace:*
-        version: link:../three-vrm-materials-hdr-emissive-multiplier
-      '@pixiv/three-vrm-materials-mtoon':
-        specifier: workspace:*
-        version: link:../three-vrm-materials-mtoon
-      '@pixiv/three-vrm-materials-v0compat':
-        specifier: workspace:*
-        version: link:../three-vrm-materials-v0compat
-      '@pixiv/three-vrm-node-constraint':
-        specifier: workspace:*
-        version: link:../three-vrm-node-constraint
-      '@pixiv/three-vrm-springbone':
-        specifier: workspace:*
-        version: link:../three-vrm-springbone
-    devDependencies:
-      '@types/three':
-        specifier: ^0.180.0
-        version: 0.180.0(patch_hash=52dc1d3b9bfcd84c5bd9e09084d791897ef1036ea9c06dfc518d616d556beaf1)
-      three:
-        specifier: ^0.180.0
-        version: 0.180.0
-
-  packages/three-vrm-animation:
-    dependencies:
-      '@pixiv/three-vrm-core':
-        specifier: workspace:*
-        version: link:../three-vrm-core
-      '@pixiv/types-vrmc-vrm-1.0':
-        specifier: workspace:*
-        version: link:../types-vrmc-vrm-1.0
-      '@pixiv/types-vrmc-vrm-animation-1.0':
-        specifier: workspace:*
-        version: link:../types-vrmc-vrm-animation-1.0
-    devDependencies:
-      '@types/three':
-        specifier: ^0.180.0
-        version: 0.180.0(patch_hash=52dc1d3b9bfcd84c5bd9e09084d791897ef1036ea9c06dfc518d616d556beaf1)
-      three:
-        specifier: ^0.180.0
-        version: 0.180.0
-
-  packages/three-vrm-core:
-    dependencies:
-      '@pixiv/types-vrm-0.0':
-        specifier: workspace:*
-        version: link:../types-vrm-0.0
-      '@pixiv/types-vrmc-vrm-1.0':
-        specifier: workspace:*
-        version: link:../types-vrmc-vrm-1.0
-    devDependencies:
-      '@types/three':
-        specifier: ^0.180.0
-        version: 0.180.0(patch_hash=52dc1d3b9bfcd84c5bd9e09084d791897ef1036ea9c06dfc518d616d556beaf1)
-      three:
-        specifier: ^0.180.0
-        version: 0.180.0
-
-  packages/three-vrm-materials-hdr-emissive-multiplier:
-    dependencies:
-      '@pixiv/types-vrmc-materials-hdr-emissive-multiplier-1.0':
-        specifier: workspace:*
-        version: link:../types-vrmc-materials-hdr-emissive-multiplier-1.0
-    devDependencies:
-      '@types/three':
-        specifier: ^0.180.0
-        version: 0.180.0(patch_hash=52dc1d3b9bfcd84c5bd9e09084d791897ef1036ea9c06dfc518d616d556beaf1)
-      three:
-        specifier: ^0.180.0
-        version: 0.180.0
-
-  packages/three-vrm-materials-mtoon:
-    dependencies:
-      '@pixiv/types-vrm-0.0':
-        specifier: workspace:*
-        version: link:../types-vrm-0.0
-      '@pixiv/types-vrmc-materials-mtoon-1.0':
-        specifier: workspace:*
-        version: link:../types-vrmc-materials-mtoon-1.0
-    devDependencies:
-      '@types/three':
-        specifier: ^0.180.0
-        version: 0.180.0(patch_hash=52dc1d3b9bfcd84c5bd9e09084d791897ef1036ea9c06dfc518d616d556beaf1)
-      three:
-        specifier: ^0.180.0
-        version: 0.180.0
-
-  packages/three-vrm-materials-v0compat:
-    dependencies:
-      '@pixiv/types-vrm-0.0':
-        specifier: workspace:*
-        version: link:../types-vrm-0.0
-      '@pixiv/types-vrmc-materials-mtoon-1.0':
-        specifier: workspace:*
-        version: link:../types-vrmc-materials-mtoon-1.0
-    devDependencies:
-      '@types/three':
-        specifier: ^0.180.0
-        version: 0.180.0(patch_hash=52dc1d3b9bfcd84c5bd9e09084d791897ef1036ea9c06dfc518d616d556beaf1)
-      three:
-        specifier: ^0.180.0
-        version: 0.180.0
-
-  packages/three-vrm-node-constraint:
-    dependencies:
-      '@pixiv/types-vrmc-node-constraint-1.0':
-        specifier: workspace:*
-        version: link:../types-vrmc-node-constraint-1.0
-    devDependencies:
       '@types/three':
         specifier: ^0.180.0
         version: 0.180.0(patch_hash=52dc1d3b9bfcd84c5bd9e09084d791897ef1036ea9c06dfc518d616d556beaf1)

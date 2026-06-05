@@ -8,7 +8,7 @@ const repoRoot = resolve(here, '../../..');
 
 // Resolve `@h-yanagawa/*` workspace packages to their `src/index.ts`
 // so editing source rebuilds via Vite HMR — no `pnpm build` step in
-// the loop. Same for `@pixiv/*` (three-vrm umbrella + sub-packages).
+// the loop. Same for the surviving `@pixiv/three-vrm-springbone`.
 function workspaceAlias(scope, names, target) {
   return names.flatMap((name) => [
     {
@@ -34,32 +34,18 @@ const babylonAliases = workspaceAlias(
   'src/index.ts',
 );
 
-// Three-side packages: third-party (upstream pixiv) — point at the
-// pre-built ESM bundle. Going through `src/` here trips Vite's
-// strict TS-isolated-modules check on `export { VRMHumanBone }` of
-// what's actually a type-only interface in the upstream source.
-// The bundle has the type stripping resolved already.
-const threeAliases = workspaceAlias(
-  '@pixiv',
-  [
-    'three-vrm',
-    'three-vrm-core',
-    'three-vrm-animation',
-    'three-vrm-node-constraint',
-    'three-vrm-springbone',
-    'three-vrm-materials-mtoon',
-    'three-vrm-materials-hdr-emissive-multiplier',
-    'three-vrm-materials-v0compat',
-  ],
-  // `lib/<name>.module.js` is the ESM build emitted by esbuild.
-  'lib',
-).map((alias) => {
-  const pkgName = alias.find.replace('@pixiv/', '');
-  return {
-    find: alias.find,
-    replacement: resolve(repoRoot, 'packages', pkgName, 'lib', `${pkgName}.module.js`),
-  };
-});
+// Three-side packages: third-party (upstream pixiv). Most are now
+// consumed straight from npm (`@pixiv/three-vrm@^3.5.2` etc., pulled
+// in via `babylon-vrm-core`'s deps) and resolve through node_modules
+// with no alias needed. Only `three-vrm-springbone` is still kept as
+// a workspace package (the springbone port's parity test imports it),
+// so it points at its pre-built ESM bundle. Going through `src/` here
+// trips Vite's strict TS-isolated-modules check on `export { VRMHumanBone }`
+// of what's actually a type-only interface in the upstream source.
+const threeAliases = ['three-vrm-springbone'].map((pkgName) => ({
+  find: `@pixiv/${pkgName}`,
+  replacement: resolve(repoRoot, 'packages', pkgName, 'lib', `${pkgName}.module.js`),
+}));
 
 // Serve VRM/VRMA model files from the workspace's animation example
 // dir under `/models/<file>` and the vrm-c specification submodule
@@ -70,7 +56,7 @@ const modelsAlias = {
   name: 'demo-asset-aliases',
   configureServer(server) {
     const aliases = [
-      ['/models/', resolve(repoRoot, 'packages/three-vrm-animation/examples/models')],
+      ['/models/', resolve(repoRoot, 'packages/babylon-vrm-core/examples/models')],
       ['/spec-samples/', resolve(repoRoot, 'third_party/vrm-specification/samples')],
     ];
     server.middlewares.use(async (req, res, next) => {
@@ -133,7 +119,7 @@ export default defineConfig({
   server: {
     port: 8765,
     // Allow access to files outside the example dir (we read VRMs
-    // from `third_party/` and `packages/three-vrm-animation/` ).
+    // from `third_party/` and this package's own `examples/models/`).
     fs: { allow: [repoRoot] },
   },
   resolve: {
