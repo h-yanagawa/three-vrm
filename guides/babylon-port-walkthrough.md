@@ -1,6 +1,7 @@
 # Babylon.js Port Walkthrough
 
-This fork is being migrated from Three.js to Babylon.js. The plan is to
+This fork is being migrated from Three.js to Babylon.js. It branched
+from `@pixiv/three-vrm` **v3.5.2** (three.js r180). The plan is to
 introduce `babylon-vrm-*` packages alongside the existing `three-vrm-*`
 ones, and once each Babylon package reaches feature parity, retire the
 Three counterpart. The eight engine-agnostic `@pixiv/types-*` schema

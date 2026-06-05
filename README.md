@@ -4,12 +4,14 @@ A **[Babylon.js](https://www.babylonjs.com/) port of
 [`@pixiv/three-vrm`](https://github.com/pixiv/three-vrm)** — use
 [VRM](https://vrm.dev/) avatars on Babylon.js.
 
-This is a fork of pixiv's `@pixiv/three-vrm`. The Three.js
-implementation was ported package-by-package to Babylon.js while
-keeping the same VRM feature coverage (humanoid, expressions, lookAt,
-first-person, `.vrma` animation, node constraints, spring bones, and
-MToon materials). The eight engine-agnostic `@pixiv/types-*` glTF
-schema packages are reused unchanged.
+This is a fork of pixiv's `@pixiv/three-vrm`, branched from
+**[`v3.5.2`](https://github.com/pixiv/three-vrm/releases/tag/v3.5.2)**
+(three.js r180). The Three.js implementation was ported
+package-by-package to Babylon.js while keeping the same VRM feature
+coverage (humanoid, expressions, lookAt, first-person, `.vrma`
+animation, node constraints, spring bones, and MToon materials). The
+eight engine-agnostic `@pixiv/types-*` glTF schema packages are reused
+unchanged.
 
 > **License & attribution.** This project inherits its license from
 > `@pixiv/three-vrm`: **MIT**. The original copyright of pixiv Inc. is
@@ -191,12 +193,13 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for more.
 
 ## Relationship to `@pixiv/three-vrm`
 
-This fork tracks `@pixiv/three-vrm` v3.x as its reference
-implementation. The original Three.js packages have been removed from
-this tree (`three-vrm-springbone` is temporarily kept only as a
-parity-test reference); where the comparison examples still need the
-Three.js side, they pull `@pixiv/three-vrm` from npm. For the original
-project, documentation, and Three.js usage, see
+This fork branched from `@pixiv/three-vrm` **v3.5.2** (three.js r180)
+and uses that release as its reference implementation. The original
+Three.js packages have been removed from this tree
+(`three-vrm-springbone` is temporarily kept only as a parity-test
+reference); where the comparison examples still need the Three.js side,
+they pull `@pixiv/three-vrm@3.5.2` from npm. For the original project,
+documentation, and Three.js usage, see
 [pixiv/three-vrm](https://github.com/pixiv/three-vrm).
 
 ## License
